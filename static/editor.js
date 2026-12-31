@@ -33,6 +33,8 @@
   function flushDraft(){
     if(draftTimer!==null){clearTimeout(draftTimer);draftTimer=null;}
     if(!dirty||capturedRevision===revision||draftDelay()===null)return;
+    // During a drag the project holds an edit that is not finished.
+    if(drag){draftTimer=setTimeout(flushDraft,400);return;}
     const rev=revision, p=clone(project);
     capturedRevision=rev;features.emit('draft',{state:'saving',id:p.id});
     draftQueue=draftQueue.then(()=>json('/api/recovery',{writer:recoveryWriter,project:p})).then(()=>features.emit('draft',{state:'saved',id:p.id})).catch(e=>{
@@ -102,8 +104,8 @@
   const sourceOf = c => project.assets.find(a=>a.id===c.assetId);
   const matchTrack = (t,k) => t && (t.type==='audio')===(k==='audio');
   function defaultFor(k){
-    const automatic=project.tracks.find(t=>t.id===activeTrack&&!t.locked&&matchTrack(t,k))
-      ?? project.tracks.find(t=>!t.locked&&matchTrack(t,k));
+    const fits=t=>!t.locked&&matchTrack(t,k)&&(k==='text'||t.role!=='caption');
+    const automatic=project.tracks.find(t=>t.id===activeTrack&&fits(t))??project.tracks.find(fits);
     return features.filter('insertTarget',automatic,k);
   }
   const insertProblem=k=>features.filter('insertProblem','영상·이미지와 오디오는 각각 맞는 트랙에 놓으세요.',k);
@@ -528,8 +530,10 @@
     const n=$('project-name'); if(n && n.value!==project.name) n.value=project.name;
     document.title=(dirty?'● ':'')+project.name+' | '+tr('컷 스튜디오');
   }
+  // An edit from elsewhere must not build on a drag that is still open.
+  function endDrag(){if(drag)window.CutStudioDragUx.active?.cancel();}
   function mutateGrouped(step,allowGroupChange=false,label=null) {
-    const before=snapshot(),opened=allowGroupChange?null:openedMember();
+    endDrag();const before=snapshot(),opened=allowGroupChange?null:openedMember();
     try{
       step();
       if(opened)groups.refresh(project);
@@ -543,6 +547,7 @@
     remember(before,label);cleanupMedia();renderAll();return true;
   }
   function mutate(step,label=null) {
+    endDrag();
     if(project.version===groups?.VERSION)return mutateGrouped(step,false,label);
     if(project.version===3){
       const before=snapshot();
@@ -573,8 +578,8 @@
     changed(event);setTime(Math.min(playhead,anim()));renderAll();
   }
   const historyEntry=edit=>Object.assign(snapshot(),{label:edit.label??null,at:edit.at??null});
-  function undo(){ if(!past.length)return; stop();future.push(historyEntry(past.at(-1)));restore(past.pop(),'undo_applied');notify('실행 취소했어요.'); }
-  function redo(){ if(!future.length)return;stop();past.push(historyEntry(future.at(-1)));restore(future.pop(),'redo_applied');notify('다시 실행했어요.'); }
+  function undo(){ endDrag();if(!past.length)return; stop();future.push(historyEntry(past.at(-1)));restore(past.pop(),'undo_applied');notify('실행 취소했어요.'); }
+  function redo(){ endDrag();if(!future.length)return;stop();past.push(historyEntry(future.at(-1)));restore(future.pop(),'redo_applied');notify('다시 실행했어요.'); }
   // Moves to any kept point in one step. `index` is the number of kept edits that stay applied.
   function jumpHistory(index){
     if(!Number.isInteger(index)||index<0||index>past.length+future.length||index===past.length)return false;
@@ -591,6 +596,7 @@
   const selectedIds=(id=selected)=>features.filter('selectedIds',groups?.selectedIds(project,id)??(id?[id]:[]),id);
   // A plain call selects just this clip. `keep` only moves the primary clip inside a multi-selection.
   function select(id, refresh=true, keep=false) {
+    const begun=performance.now();
     if(!keep)features.emit('reselect',{id});
     selected=id; const c=project.clips.find(x=>x.id===id); if(c) activeTrack=c.trackId;
     for(const node of document.querySelectorAll('.tl-track')) node.classList.toggle('is-active',node.dataset.trackId===activeTrack);
@@ -603,6 +609,7 @@
     for(const node of document.querySelectorAll('.tl-overview-clip'))node.classList.toggle('is-selected',selectedGroup.has(node.dataset.overviewClipId));
     if(refresh) renderInspector(); undoControls(); refreshZoomControls();
     features.emit('selection',{id:selected,clip:c??null});
+    window.CutStudioTimelinePerformance?.painted('selection',begun);
   }
   function updateTrackMix(id,patch){
     const track=project.tracks.find(t=>t.id===id);if(!track||track.role==='caption')return;
@@ -987,14 +994,15 @@
     if(done){features.emit('reselect',{id:copy,ids:plan.added.map(c=>c.id)});select(copy,true,true);}
     return done;
   }
-  function splitClip() {
-    const c=project.clips.find(x=>x.id===selected); if(clipLocked(c))return;
+  // The razor passes a clip and a frame. The button and the shortcut cut the selected clip at the playhead.
+  function splitClip(id=null,at=null) {
+    const c=project.clips.find(x=>x.id===(id??selected)); if(clipLocked(c))return;
     if(c?.avPeerId){notify(avError.linked,true);return;}
     if(retimed(c)){retimeBlocked();return;}
     if(c.stabilization){preserveStabilization();return;}
     if(blockFrameMask(c)){warnFrameMask();return;}
-    const fps=project.fps, edit=window.CutStudioRangeEdit?.splitGeometry(c,frameCount(playhead),fps);
-    if(!edit){notify('클립을 고르고 재생 위치를 클립 안에 놓으세요.',true);return;}
+    const fps=project.fps, edit=window.CutStudioRangeEdit?.splitGeometry(c,at??frameCount(playhead),fps);
+    if(!edit){notify(id===null?'클립을 고르고 재생 위치를 클립 안에 놓으세요.':locale()==='en-US'?'Press inside a clip to split it. Both parts need at least one frame.':'클립 안쪽을 눌러 나누세요. 양쪽에 한 프레임 이상 남아야 해요.',true);return;}
     mutate(()=>{
       const before=edit.leftFrames/fps, ratio=edit.fraction;
       const other={...c,id:uid(),start:edit.atFrame/fps,duration:edit.rightFrames/fps,sourceIn:edit.rightSourceInFrame/fps};
@@ -1010,8 +1018,8 @@
       if(maskPositions)[c.maskKeys,other.maskKeys]=maskPositions;
       features.emit('split',{clip:c,other,ratio,leftFrames:edit.leftFrames,rightFrames:edit.rightFrames});
       c.duration=before; project.clips.splice(project.clips.indexOf(c)+1,0,normaliseClip(other));selected=other.id;
-    },['클립 분할','Split clip']);
-    notify('재생 위치에서 클립을 나눴어요.');
+    },['클립 나누기','Split clip']);
+    notify(id===null?'재생 위치에서 클립을 나눴어요.':locale()==='en-US'?'Split the clip at '+timecode(edit.atFrame/fps)+'.':timecode(edit.atFrame/fps)+'에서 클립을 나눴어요.');
   }
   function addTrack(type) {
     if(project.tracks.length>=16){notify('트랙은 16개까지 추가할 수 있어요.',true);return;}
@@ -1033,6 +1041,7 @@
     if(!t){notify(insertProblem(a.type),true);return;}
     if(t.locked){notify('잠긴 트랙의 클립은 편집할 수 없어요.',true);return;}
     if(!matchTrack(t,a.type)){notify('영상·이미지와 오디오는 각각 맞는 트랙에 놓으세요.',true);return;}
+    if(t.role==='caption'){notify(window.CutStudioDragUx.word(window.CutStudioDragUx.LANE_ERRORS.media),true);return;}
     mutate(()=>{
       const c=normaliseClip({...baseClip(),id:uid(),trackId:t.id,assetId:id,kind:a.type,start:time,sourceIn:range?.start??0,duration:range?.duration??(a.type==='image'?4:a.duration)});
       project.clips.push(c);selected=c.id;activeTrack=t.id;
@@ -1058,13 +1067,7 @@
     getProject:()=>project,locale,retime:window.CutStudioRetime,
     go:(row,fps)=>{
       stop();select(row.clipId);setTime(row.start/fps);
-      const node=[...document.querySelectorAll('.tl-clip')].find(n=>n.dataset.clipId===row.clipId);
-      if(node){node.scrollIntoView({block:'nearest',inline:'nearest'});node.focus({preventScroll:true});}
-      else{
-        // Low-resolution spans are deliberately not focusable clip hitboxes.
-        const overview=[...document.querySelectorAll('.tl-overview-clip')].find(n=>n.dataset.overviewClipId===row.clipId);
-        overview?.scrollIntoView({block:'nearest',inline:'nearest'});$('timeline-zoom')?.focus({preventScroll:true});
-      }
+      revealClip(row.clipId);
     }
   });
   const approvedAttach=$('attach-approved-video');
@@ -1553,12 +1556,7 @@
     if(!hit){refreshSourceMatches();return;}
     $('source-overlay').close();
     stop();select(hit.clipId);setTime(hit.timelineFrame/plan.fps);
-    const node=[...document.querySelectorAll('.tl-clip')].find(n=>n.dataset.clipId===hit.clipId);
-    if(node){node.scrollIntoView({block:'nearest',inline:'nearest'});node.focus({preventScroll:true});}
-    else{
-      const overview=[...document.querySelectorAll('.tl-overview-clip')].find(n=>n.dataset.overviewClipId===hit.clipId);
-      overview?.scrollIntoView({block:'nearest',inline:'nearest'});$('timeline-zoom')?.focus({preventScroll:true});
-    }
+    revealClip(hit.clipId);
   });
   window.addEventListener('cutstudio:language',()=>{if(sourceSession)refreshSourceMatches();});
   const unitFrames=a=>Math.max(0,Math.floor(a.duration*project.fps+1e-6));
@@ -2037,16 +2035,29 @@
     features.emit('time',{time:playhead,playing});
   }
   const timelineZoom=window.CutStudioTimelineViewZoom;let zoomExtentAnchor=0;
-  const trackHeightView=window.CutStudioTimelineTrackHeight?.create();
+  const trackHeightView=window.CutStudioTimelineTrackHeight?.create(),dragUx=window.CutStudioDragUx;
+  // The drawn clips and the lane of every track, by id. A large project draws only what is near the view.
+  const clipNodes=new Map(),laneLines=new Map(),DRAW_ALL=60;
+  let rulerLine=null,windowFrame=0,exactScroll=null,plannedScroll=null;
   function desiredExtent() {
     const end=timelineZoom.projectEnd(project)??Math.min(UPPER_TIME,Math.max(0,anim()));
     return timelineZoom.extent(Math.min(UPPER_TIME,Math.max(end,playhead,zoomExtentAnchor,window.CutStudioProjectNotes.extent(project))),zoom,$('timeline-scroll')?.clientWidth||700,HEADER);
   }
   function cutAt(event,line) {return frame(limit((event.clientX-line.getBoundingClientRect().left)/zoom,0,UPPER_TIME));}
-  function snapTo(target,exclude=null,bypass=false,companion=null){
+  // The frame an edge lands on. With a `length` in frames, the end of the moved clip may snap as well.
+  function snapPlan(target,{exclude=[],bypass=false,length=0}={}){
     const geometry=window.CutStudioTimelineSnap;
-    const rows=snapEnabled&&!bypass?geometry.candidates(project.clips,playhead,exclude,companion):[];
-    return geometry.plan(target,project.fps,zoom,snapEnabled,bypass,rows).frame/project.fps;
+    const rows=snapEnabled&&!bypass?geometry.targets({clips:project.clips,tracks:project.tracks,markers:project.markers,
+      range:project.exportRange,playhead,exclude,kinds:dragUx.snapKinds()}):[];
+    return length?geometry.planMove(target,length,project.fps,zoom,snapEnabled,bypass,rows):
+      {...geometry.plan(target,project.fps,zoom,snapEnabled,bypass,rows),edge:'start'};
+  }
+  function snapTo(target,exclude=null,bypass=false,companion=null){
+    return snapPlan(target,{exclude:[exclude,companion],bypass}).frame/project.fps;
+  }
+  // Where media from the bin lands when it is dropped at `time`.
+  function assetSnap(asset,time,bypass=false){
+    return snapPlan(time,{bypass,length:!asset?0:asset.type==='image'?frameCount(4):availableFrames(asset)});
   }
   function refreshSnapToggle(){
     const toggle=$('timeline-snap');
@@ -2062,19 +2073,65 @@
   });
   window.addEventListener('cutstudio:language',refreshSnapToggle);
   refreshSnapToggle();
-  function renderTimeline() {
-    const root=$('timeline');if(!root)return;root.replaceChildren();
-    const extent=desiredExtent(),overview=timelineZoom.overview(zoom,project.fps); root.style.width=(HEADER+extent*zoom)+'px';
-    root.classList.toggle('timeline-overview',overview);
-    let ruler=el('div','tl-ruler'); ruler.append(el('div','tl-label',tr('시간')));
-    const line=el('div','tl-line');
-    const every=timelineZoom.tickSpacing(zoom);
-    const grid=(zoom<16?every:1)*zoom;
+  // Ids of the clips that need a node now, or null for all of them.
+  function drawnClips(){
+    if(project.clips.length<=DRAW_ALL)return null;
+    const view=zoomViewport(),focused=document.activeElement?.closest?.('.tl-clip')?.dataset.clipId;
+    return timelineZoom.visibleClips(project.clips,timelineZoom.span({...view,scroll:plannedScroll??view.scroll},zoom),
+      [...selectedIds(),...drag?.ids??[],focused]);
+  }
+  // Add and remove clip nodes after scrolling. The nodes that stay keep their focus and state.
+  function refreshClipWindow(){
+    cancelAnimationFrame(windowFrame);windowFrame=0;
+    const ids=drawnClips();if(!ids)return;
+    const tracks=new Map(project.tracks.map(t=>[t.id,t])),chosen=new Set(selectedIds()),next=new Map(),added=[];
+    let removed=0;
+    for(const [id,node] of clipNodes)if(!ids.has(id)){node.remove();clipNodes.delete(id);removed++;}
+    for(let i=project.clips.length-1;i>=0;i--){
+      const c=project.clips[i],line=laneLines.get(c.trackId);if(!line)continue;
+      let node=clipNodes.get(c.id);
+      if(!node&&ids.has(c.id)){
+        node=createClipNode(c,chosen);added.push([node,c]);
+        // Clips keep the project order, and whatever a feature added to the lane stays behind them.
+        const last=[...line.children].filter(child=>child.matches('.tl-clip,.tl-overview-clip')).at(-1);
+        line.insertBefore(node,next.get(c.trackId)??last?.nextSibling??line.firstChild);
+      }
+      if(node)next.set(c.trackId,node);
+    }
+    for(const [node,c] of added)announceClipNode(node,c,tracks.get(c.trackId));
+    if(removed||added.length)features.emit('timelineWindow',{ids});
+  }
+  function scheduleClipWindow(){if(!windowFrame)windowFrame=requestAnimationFrame(refreshClipWindow);}
+  $('timeline-scroll')?.addEventListener('scroll',scheduleClipWindow,{passive:true});
+  if(window.ResizeObserver&&$('timeline-scroll'))new ResizeObserver(scheduleClipWindow).observe($('timeline-scroll'));
+  // The focused timeline control, as a function that finds it again after a redraw.
+  function keptFocus(root){
+    const at=document.activeElement,clipId=at?.closest?.('.tl-clip')?.dataset.clipId;
+    if(!at||at===root||!root.contains(at))return null;
+    if(clipId)return ()=>clipNodes.get(clipId);
+    const trackId=at.closest('.tl-track')?.dataset.trackId,box=()=>trackId?laneLines.get(trackId)?.parentNode:root.firstElementChild;
+    const alike=node=>node.tagName===at.tagName&&node.id===at.id&&node.classList[0]===at.classList[0]&&node.dataset.markerId===at.dataset.markerId;
+    const find=()=>[...box()?.querySelectorAll('*')??[]].filter(alike),index=find().indexOf(at);
+    return ()=>find()[index];
+  }
+  // Scroll a clip into view and focus it. Clips in the overview cannot take the focus, so the zoom gets it.
+  function revealClip(id){
+    const c=project.clips.find(x=>x.id===id),row=laneLines.get(c?.trackId)?.parentNode,scroll=$('timeline-scroll');
+    if(!row)return;
+    const from=c.start*zoom,to=from+c.duration*zoom,space=scroll.clientWidth-HEADER;
+    if(from<scroll.scrollLeft||to>scroll.scrollLeft+space)scroll.scrollLeft=from<scroll.scrollLeft||to-from>space-24?from-24:to-space+24;
+    scroll.scrollTop=limit(scroll.scrollTop,row.offsetTop+row.offsetHeight-scroll.clientHeight,row.offsetTop);
+    refreshClipWindow();
+    const node=clipNodes.get(id);
+    (node?.matches('.tl-clip')?node:$('timeline-zoom'))?.focus({preventScroll:true});
+  }
+  function createRuler({extent,every,grid,overview}){
+    const ruler=el('div','tl-ruler'),line=el('div','tl-line');ruler.append(el('div','tl-label',tr('시간')),line);
     line.style.setProperty('--second',grid+'px');
     for(let t=0;t<=extent;t+=every){const tick=el('span','tl-tick',shortTime(t));tick.style.left=t*zoom+'px';line.append(tick);}
     line.addEventListener('pointerdown',ev=>{
       if(ev.button!==0||timelineScrubbing)return; timelineScrubbing=true;stop();setTime(cutAt(ev,line));
-      const move=e=>setTime(cutAt(e,line));
+      const move=e=>setTime(cutAt(e,rulerLine));
       const end=()=>{timelineScrubbing=false;document.removeEventListener('pointermove',move);document.removeEventListener('pointerup',end);document.removeEventListener('pointercancel',end);window.removeEventListener('blur',end);};
       document.addEventListener('pointermove',move);document.addEventListener('pointerup',end);document.addEventListener('pointercancel',end);window.addEventListener('blur',end,{once:true});
     });
@@ -2090,168 +2147,233 @@
       pin.addEventListener('pointerdown',ev=>ev.stopPropagation());pin.addEventListener('click',()=>{stop();setTime(m.time);});
       line.append(pin);
     }
-    ruler.append(line);root.append(ruler);
-    features.emit('ruler',{line,zoom,extent,overview,every});
-    const chosenIds=new Set(selectedIds());
-    const heightProject=project.id,heightBinding=trackHeightView?.bind(heightProject,project.tracks.map(t=>t.id));
-    for(const t of [...project.tracks].reverse()){
-      const row=el('div','tl-track');row.dataset.trackId=t.id;row.dataset.trackType=t.type;row.classList.toggle('is-active',activeTrack===t.id);row.classList.toggle('is-locked',!!t.locked);
-      const head=el('div','tl-label');
-      const name=el('button','tl-track-name',t.name);name.type='button';name.title=t.psdRaster?.folderPath?.length?tr('PSD 폴더: {0}',t.psdRaster.folderPath.map(f=>f.name).join(' / ')):t.psdRaster?.folder?tr('PSD 폴더: {0}',t.psdRaster.folder.name):tr(t.locked?'트랙 잠금':'활성 트랙 선택');name.addEventListener('click',()=>{activeTrack=t.id;select(null);});
-      const mute=el('button','tl-track-mute',t.type==='audio'?(t.muted?'◌':'♫'):(t.muted?'◌':'◉'));mute.type='button';mute.title=t.muted?tr('켜기'):tr('끄기');mute.setAttribute('aria-label',t.name+' '+mute.title);mute.setAttribute('aria-pressed',String(t.muted));mute.addEventListener('click',()=>mutate(()=>{t.muted=!t.muted;},['트랙 켜기·끄기','Turn track on or off']));
-      head.append(name,mute);
-      window.CutStudioTimelineTrackHeight?.mount(head,row,heightBinding,t.id,t.name,locale()==='en-US'?'en':'ko',
-        ()=>!drag&&!timelineScrubbing&&!root.querySelector('.tl-line.is-drop')&&project.id===heightProject&&project.tracks.some(track=>track.id===t.id));
-      const track=el('div','tl-line');
-      track.style.setProperty('--second',grid+'px');
-      track.addEventListener('click',ev=>{if(suppressClick||ev.target.closest('.tl-clip')||features.filter('laneClick',false,{event:ev,track:t,time:cutAt(ev,track)}))return;stop();if(!overview){activeTrack=t.id;select(null);}setTime(cutAt(ev,track));});
-      track.addEventListener('dragover',ev=>{if(ev.dataTransfer.types.includes('application/x-cut-asset')){ev.preventDefault();if(overview){ev.dataTransfer.dropEffect='none';track.classList.remove('is-drop');return;}ev.dataTransfer.dropEffect='copy';track.classList.add('is-drop');}});
-      track.addEventListener('dragleave',()=>track.classList.remove('is-drop'));
-      track.addEventListener('drop',ev=>{ev.preventDefault();track.classList.remove('is-drop');const id=ev.dataTransfer.getData('application/x-cut-asset');if(!id)return;if(timelineZoom.overview(zoom,project.fps)){notify('확대 후 타임라인에서 직접 편집하세요.',true);return;}addAsset(id,snapTo(cutAt(ev,track),null,ev.shiftKey),t);});
-      for(const c of project.clips.filter(x=>x.trackId===t.id)){
-        const hit=timelineZoom.interaction(zoom,project.fps,c.duration);
-        if(!hit.keyboard){
-          // Accurate-width visual only: no minimum width, focus, handlers,
-          // trim handles or clip hitboxes in the low-resolution overview.
-          const bar=el('span','tl-overview-clip kind-'+c.kind);bar.dataset.overviewClipId=c.id;bar.style.left=(c.start*zoom)+'px';bar.style.width=hit.width+'px';
-          bar.classList.toggle('is-selected',chosenIds.has(c.id));bar.setAttribute('aria-hidden','true');track.append(bar);continue;
-        }
-        const clip=el('div','tl-clip kind-'+c.kind+' clip-'+c.kind);
-        if(!hit.pointer)clip.classList.add('tl-keyboard-only');
-        clip.dataset.clipId=c.id;clip.dataset.kind=c.kind;clip.tabIndex=0;
-        clip.setAttribute('role','button');clip.setAttribute('aria-label',label(c)+' '+timecode(c.start)+(hit.pointer?'':' · '+tr('짧은 클립: 키보드로 선택하세요.')));clip.title=label(c)+' · '+timecode(c.start);
-        clip.style.left=(c.start*zoom)+'px';clip.style.width=hit.width+'px';
-        clip.classList.toggle('is-selected',chosenIds.has(c.id));
-        if(groupOf(c))clip.dataset.clipGroup=groupOf(c).id;
-        clip.classList.toggle('is-av-partner',!!c.avPeerId&&selected===c.avPeerId);
-        if(c.avPeerId)clip.dataset.avLinked='true';
-        const suffix=c.frameInterpolation?' · '+(c.ratePercent/100)+'× '+(locale()==='en-US'?'Motion (export only)':'모션 보간 (내보내기 전용)'):c.curveHold?' · '+(locale()==='en-US'?'Speed curve + hold (silent)':'속도 곡선 + 정지 (무음)'):c.curveAudio?' · '+(locale()==='en-US'?'Speed curve + audio':'속도 곡선 + 소리'):c.speedCurve?' · '+(locale()==='en-US'?'Speed curve (silent)':'속도 곡선 (무음)'):c.reverseAudio?' · '+(locale()==='en-US'?'Reverse + audio (export only)':'영상 역재생 + 소리 (내보내기 전용)'):c.reverseVideo?' · '+(locale()==='en-US'?'Reverse':'역재생'):c.freezeAt!=null?' · '+(locale()==='en-US'?'Freeze':'정지'):c.ratePercent?' · '+c.ratePercent/100+'×':'';
-        if(hit.pointer)clip.append(el('i','tl-edge start'),el('span','tl-clip-label',label(c)+suffix),el('i','tl-edge end'));
-        else clip.append(el('span','tl-clip-label',label(c)+suffix));
-        clip.addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();select(c.id);setTime(c.start);}});
-        if(hit.pointer){
-          clip.addEventListener('dblclick',()=>setTime(c.start));
-          // A feature may take over the press, for example for another edit mode.
-          clip.addEventListener('pointerdown',ev=>{if(!features.filter('clipPointerDown',false,{event:ev,clip:c,node:clip}))beginClipDrag(ev,c,clip);});
-        }
-        track.append(clip);
-        if(hit.pointer&&!retimed(c))window.CutStudioWaveform?.mount(clip,c,sourceOf(c));
-        features.emit('clipNode',{node:clip,clip:c,track:t,pointer:hit.pointer});
-      }
-      row.append(head,track);root.append(row);
-      features.emit('trackRow',{row,head,line:track,track:t,overview});
-    }
-    marker=el('div','tl-playhead');
-    marker.append(el('i','tl-playhead-handle'));root.append(marker);moveMarker();refreshZoomControls();
-    features.emit('timeline',{root,zoom,overview,extent});
+    return {ruler,line};
   }
-  function beginClipDrag(ev,c,node) {
-    if(ev.button!==0||drag||!timelineZoom.interaction(zoom,project.fps,c.duration).pointer)return;
-    ev.preventDefault();ev.stopPropagation();stop();select(c.id);
-    if(clipLocked(c)){notify('잠긴 트랙의 클립은 편집할 수 없어요.',true);return;}
-    const side=ev.target.closest('.tl-edge');const mode=side?.classList.contains('start')?'start':side?'end':'move';
+  function createTrackRow(t,{grid,overview,heightBinding}){
+    const heightProject=project.id,root=$('timeline');
+    const row=el('div','tl-track');row.dataset.trackId=t.id;row.dataset.trackType=t.type;row.classList.toggle('is-active',activeTrack===t.id);row.classList.toggle('is-locked',!!t.locked);
+    const head=el('div','tl-label');
+    const name=el('button','tl-track-name',t.name);name.type='button';name.title=t.psdRaster?.folderPath?.length?tr('PSD 폴더: {0}',t.psdRaster.folderPath.map(f=>f.name).join(' / ')):t.psdRaster?.folder?tr('PSD 폴더: {0}',t.psdRaster.folder.name):tr(t.locked?'트랙 잠금':'활성 트랙 선택');name.addEventListener('click',()=>{activeTrack=t.id;select(null);});
+    const mute=el('button','tl-track-mute',t.type==='audio'?(t.muted?'◌':'♫'):(t.muted?'◌':'◉'));mute.type='button';mute.title=t.muted?tr('켜기'):tr('끄기');mute.setAttribute('aria-label',t.name+' '+mute.title);mute.setAttribute('aria-pressed',String(t.muted));
+    // Saving replaces the project objects, so the handlers look the track up again.
+    const live=()=>project.tracks.find(x=>x.id===t.id);
+    mute.addEventListener('click',()=>{if(live())mutate(()=>{const track=live();track.muted=!track.muted;},t.muted?['트랙 켜기','Turn track on']:['트랙 끄기','Turn track off']);});
+    head.append(name,mute);
+    window.CutStudioTimelineTrackHeight?.mount(head,row,heightBinding,t.id,t.name,locale()==='en-US'?'en':'ko',
+      ()=>!drag&&!timelineScrubbing&&!root.querySelector('.tl-line.is-drop')&&project.id===heightProject&&project.tracks.some(track=>track.id===t.id));
+    const line=el('div','tl-line');
+    line.style.setProperty('--second',grid+'px');
+    line.addEventListener('click',ev=>{if(suppressClick||ev.target.closest('.tl-clip')||features.filter('laneClick',false,{event:ev,track:live()??t,time:cutAt(ev,line)}))return;stop();if(!overview){activeTrack=t.id;select(null);}setTime(cutAt(ev,line));});
+    line.addEventListener('dragover',ev=>{
+      if(!ev.dataTransfer.types.includes('application/x-cut-asset'))return;
+      ev.preventDefault();const accepted=dragUx.assetOver(ev,live()??t,line,overview);
+      if(overview){ev.dataTransfer.dropEffect='none';return;}
+      ev.dataTransfer.dropEffect=accepted?'copy':'none';
+    });
+    line.addEventListener('drop',ev=>{
+      ev.preventDefault();const id=ev.dataTransfer.getData('application/x-cut-asset');if(!id)return;
+      if(timelineZoom.overview(zoom,project.fps)){notify('확대 후 타임라인에서 직접 편집하세요.',true);return;}
+      addAsset(id,assetSnap(project.assets.find(a=>a.id===id),cutAt(ev,line),ev.shiftKey).frame/project.fps,live());
+    });
+    row.append(head,line);return {row,head,line};
+  }
+  function clipSuffix(c){
+    const en=locale()==='en-US';
+    return c.frameInterpolation?' · '+(c.ratePercent/100)+'× '+(en?'Motion (export only)':'모션 보간 (내보내기 전용)'):c.curveHold?' · '+(en?'Speed curve + hold (silent)':'속도 곡선 + 정지 (무음)'):c.curveAudio?' · '+(en?'Speed curve + audio':'속도 곡선 + 소리'):c.speedCurve?' · '+(en?'Speed curve (silent)':'속도 곡선 (무음)'):c.reverseAudio?' · '+(en?'Reverse + audio (export only)':'영상 역재생 + 소리 (내보내기 전용)'):c.reverseVideo?' · '+(en?'Reverse':'역재생'):c.freezeAt!=null?' · '+(en?'Freeze':'정지'):c.ratePercent?' · '+c.ratePercent/100+'×':'';
+  }
+  function createClipNode(c,chosen){
+    const hit=timelineZoom.interaction(zoom,project.fps,c.duration);
+    if(!hit.keyboard){
+      // Accurate-width visual only: no minimum width, focus, handlers,
+      // trim handles or clip hitboxes in the low-resolution overview.
+      const bar=el('span','tl-overview-clip kind-'+c.kind);bar.dataset.overviewClipId=c.id;bar.style.left=(c.start*zoom)+'px';bar.style.width=hit.width+'px';
+      bar.classList.toggle('is-selected',chosen.has(c.id));bar.setAttribute('aria-hidden','true');clipNodes.set(c.id,bar);return bar;
+    }
+    const clip=el('div','tl-clip kind-'+c.kind+' clip-'+c.kind);
+    if(!hit.pointer)clip.classList.add('tl-keyboard-only');
+    clip.dataset.clipId=c.id;clip.dataset.kind=c.kind;clip.tabIndex=0;
+    clip.setAttribute('role','button');clip.setAttribute('aria-label',label(c)+' '+timecode(c.start)+(hit.pointer?'':' · '+tr('짧은 클립: 키보드로 선택하세요.')));clip.title=label(c)+' · '+timecode(c.start);
+    clip.style.left=(c.start*zoom)+'px';clip.style.width=hit.width+'px';
+    clip.classList.toggle('is-selected',chosen.has(c.id));
+    if(groupOf(c))clip.dataset.clipGroup=groupOf(c).id;
+    clip.classList.toggle('is-av-partner',!!c.avPeerId&&selected===c.avPeerId);
+    if(c.avPeerId)clip.dataset.avLinked='true';
+    const title=el('span','tl-clip-label',label(c)+clipSuffix(c));
+    if(hit.pointer)clip.append(el('i','tl-edge start'),title,el('i','tl-edge end'));
+    else clip.append(title);
+    const goToStart=()=>{const live=project.clips.find(x=>x.id===c.id);if(live)setTime(live.start);};
+    clip.addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();select(c.id);goToStart();}});
+    if(hit.pointer){
+      clip.addEventListener('dblclick',goToStart);
+      clip.addEventListener('pointerdown',ev=>pressClip(ev,c.id));
+    }
+    clipNodes.set(c.id,clip);return clip;
+  }
+  // The node is in the document from here on, so features can measure it.
+  function announceClipNode(node,c,track){
+    if(!node.matches('.tl-clip'))return;
+    const pointer=!node.classList.contains('tl-keyboard-only');
+    if(pointer&&!retimed(c))window.CutStudioWaveform?.mount(node,c,sourceOf(c));
+    features.emit('clipNode',{node,clip:c,track,pointer});
+  }
+  function renderTimeline() {
+    const root=$('timeline');if(!root)return;
+    // Measure while the old rows are still there: an empty timeline would lose the scroll position.
+    const extent=desiredExtent(),overview=timelineZoom.overview(zoom,project.fps),focus=keptFocus(root),drawn=drawnClips();
+    const every=timelineZoom.tickSpacing(zoom),grid=(zoom<16?every:1)*zoom,chosen=new Set(selectedIds());
+    clipNodes.clear();laneLines.clear();
+    const {ruler,line}=createRuler({extent,every,grid,overview});rulerLine=line;
+    const heightProject=project.id,heightBinding=trackHeightView?.bind(heightProject,project.tracks.map(t=>t.id));
+    const rows=[...project.tracks].reverse().map(t=>{
+      const parts=createTrackRow(t,{grid,overview,heightBinding}),clips=project.clips.filter(c=>c.trackId===t.id&&(!drawn||drawn.has(c.id)));
+      laneLines.set(t.id,parts.line);
+      return {...parts,track:t,nodes:clips.map(c=>{const node=createClipNode(c,chosen);parts.line.append(node);return [node,c];})};
+    });
+    marker=el('div','tl-playhead');marker.append(el('i','tl-playhead-handle'));
+    root.style.width=(HEADER+extent*zoom)+'px';root.classList.toggle('timeline-overview',overview);
+    root.replaceChildren(ruler,...rows.map(parts=>parts.row),marker);
+    features.emit('ruler',{line,zoom,extent,overview,every});
+    for(const {row,head,line:lane,track,nodes} of rows){
+      for(const [node,c] of nodes)announceClipNode(node,c,track);
+      features.emit('trackRow',{row,head,line:lane,track,overview});
+    }
+    moveMarker();refreshZoomControls();
+    features.emit('timeline',{root,zoom,overview,extent});
+    focus?.()?.focus({preventScroll:true});
+  }
+  // More room on the right while a drag scrolls there.
+  function growTimeline(){
+    const end=desiredExtent();if(end>=UPPER_TIME)return;
+    zoomExtentAnchor=Math.min(UPPER_TIME,end+$('timeline-scroll').clientWidth/2/zoom);renderTimeline();
+  }
+  // The track at a height in the window. Sideways the pointer may be anywhere, because the view scrolls along.
+  function laneAt(y){
+    const inside=box=>{const r=box.getBoundingClientRect();return y>=r.top&&y<r.bottom;};
+    if(!inside($('timeline-scroll'))||rulerLine&&inside(rulerLine))return null;
+    for(const [id,line] of laneLines)if(inside(line))return id;
+    return null;
+  }
+  // Put the drawn clips where the project has them now, without a redraw.
+  function placeClips(){
+    for(const c of project.clips){
+      const node=clipNodes.get(c.id),line=laneLines.get(c.trackId);if(!node||!line)continue;
+      if(node.parentNode!==line){const focused=node===document.activeElement;line.append(node);if(focused)node.focus({preventScroll:true});}
+      const left=c.start*zoom+'px',width=c.duration*zoom+'px';
+      if(node.style.left!==left)node.style.left=left;
+      if(node.style.width!==width)node.style.width=width;
+    }
+    refreshClipWindow();
+  }
+  // What the monitor shows at the playhead. A drag repaints it only when this changes.
+  const shownClips=()=>project.clips.filter(c=>c.start<=playhead&&playhead<c.start+c.duration)
+    .map(c=>[c.id,c.trackId,c.start,c.duration,c.sourceIn].join()).join('|');
+  const clipSpan=c=>({start:frameCount(c.start),length:frameCount(c.duration),source:frameCount(c.sourceIn)});
+  // Guides shared by every edit on the timeline. `rows` holds {id,before,after} spans in frames,
+  // `mode` is one of move, start, end, roll, slip and slide.
+  function showEdit(point,{mode,rows,delta=0,hit=null,at=null,lane=null,error=null,notes=[]}){
+    const fps=project.fps,clipOf=id=>project.clips.find(c=>c.id===id),text=(ko,en)=>locale()==='en-US'?en:ko;
+    const joined=(a,b)=>[[a,b],[b,a]].some(([x,y])=>x.transition?.fromId===y.id||x.audioCrossfade?.fromId===y.id);
+    const ids=new Set(rows.map(row=>row.id)),boxes=[],lines=[];
+    const rowsShown=rows.map(row=>{const c=clipOf(row.id);return {...row,timed:c.kind==='video'||c.kind==='audio',clip:c};});
+    const box=(trackId,span,kind,name)=>{const place=laneLines.get(trackId)&&dragUx.placeOf(laneLines.get(trackId));
+      if(place)boxes.push({left:place.left+span.start*zoom,top:place.top+4,width:span.length*zoom,height:place.height-8,kind,text:name});};
+    for(const row of rowsShown){
+      if(row.ghost!==false&&JSON.stringify(row.before)+row.trackId!==JSON.stringify(row.after)+row.clip.trackId)
+        box(row.trackId??row.clip.trackId,row.before,'origin',text('원래 위치','Original position'));
+      if(error)continue;
+      const near=project.clips.filter(c=>c.trackId===row.clip.trackId&&!ids.has(c.id)&&!joined(c,row.clip)).map(c=>({...clipSpan(c),id:c.id}));
+      for(const other of dragUx.overlaps(row.after,near))lines.push({note:true,text:text('‘'+label(clipOf(other.id)).slice(0,24)+'’ 클립과 '+other.frames+'프레임 겹쳐요','Overlaps “'+label(clipOf(other.id)).slice(0,24)+'” by '+other.frames+' frames')});
+    }
+    if(error&&lane&&hit)box(lane,{start:hit.frame,length:rows[0].before.length},'refused',text('놓을 수 없음','Cannot drop'));
+    dragUx.ghosts(boxes);
+    dragUx.lanes(lane&&(error||lane!==rows[0].trackId)&&laneLines.has(lane)?[{line:laneLines.get(lane),ok:!error,text:error?text('여기에는 놓을 수 없어요','Cannot drop here'):text('여기로 이동','Move here')}]:[]);
+    const match=!error&&hit?.match,target=match?dragUx.snapLabel(match):'';
+    dragUx.guide(match?HEADER+match.position*zoom:at!==null&&!error?HEADER+at*zoom:null,target,match?'snap':'cut');
+    if(error)dragUx.tip(point.clientX,point.clientY,[text('적용할 수 없어요: ','Cannot apply: ')+dragUx.word(error)],'refused');
+    else dragUx.tip(point.clientX,point.clientY,[...dragUx.editLines({mode,rows:rowsShown,delta,time:n=>timecode(n/fps),text}),
+      ...(target?[text('붙음: ','Snapped to: ')+target]:[]),...notes.map(note=>({note:true,text:note})),...lines]);
+    if(error)dragUx.monitor.hide();
+    else dragUx.monitor.show(dragUx.editFrames({mode,rows:rowsShown}).map(row=>({...row,asset:clipOf(row.id).kind==='video'?sourceOf(clipOf(row.id)):null})),fps);
+  }
+  function pressClip(ev,id){
+    // Moving the focus first commits a value that is still being typed, and that may redraw the timeline.
+    clipNodes.get(id)?.focus({preventScroll:true});
+    const clip=project.clips.find(c=>c.id===id),node=clipNodes.get(id);
+    // A feature may take over the press, for example for another edit mode.
+    if(!clip||!node||features.filter('clipPointerDown',false,{event:ev,clip,node}))return;
+    // Control with a click opens the context menu on a Mac.
+    if(!(ev.ctrlKey&&/^Mac/.test(navigator.platform)))beginClipDrag(ev,id);
+  }
+  // `mode` and `ripple` come from an edit tool. Otherwise the pressed edge and the ripple switch decide.
+  function beginClipDrag(ev,id,{mode:asked=null,ripple:rippling=null}={}) {
+    const c=project.clips.find(x=>x.id===id);
+    if(!c||ev.button!==0||drag||!timelineZoom.interaction(zoom,project.fps,c.duration).pointer)return;
+    ev.preventDefault();ev.stopPropagation();stop();select(id);
+    if(clipLocked(c))return;
+    const side=ev.target.closest?.('.tl-edge'),mode=asked??(side?side.classList.contains('start')?'start':'end':'move');
     if(mode!=='move'&&c.stabilization){preserveStabilization();return;}
     if(mode!=='move'&&blockFrameMask(c)){warnFrameMask();return;}
     if(mode!=='move'&&retimed(c)){retimeBlocked();return;}
-    const mate=peerOf(c), mateStart=mate?.start;
+    const mate=peerOf(c);
     if(c.avPeerId){
       if(mode!=='move'){notify(avError.linked,true);return;}
       if(!mate||trackLocked(mate.trackId)){notify(mate?avError.locked:avError.window,true);return;}
     }
-    const before=clone(c), undoBefore=snapshot(), startX=ev.clientX;
-    const mateNode=mate&&document.querySelector('.tl-clip[data-clip-id="'+mate.id+'"]');
-    const ripple=mode!=='move'&&$('ripple-trim')?.checked;
-    const baseline=ripple?project.clips.filter(x=>x.id!==c.id).map(x=>[x,x.start]):[];
-    const nodes=ripple?new Map([...document.querySelectorAll('.tl-clip')].map(el=>[el.dataset.clipId,el])):null;
-    const restorePeers=()=>{for(const [x,start] of baseline)x.start=start;};
-    let moved=false, dragError=null;
-    const lanes=new Map([...document.querySelectorAll('.tl-track')].map(row=>[row.dataset.trackId,row.querySelector('.tl-line')]));
-    const fromTrack=project.tracks.find(t=>t.id===before.trackId);
-    const boundCrossTrack=mode==='move'&&project.clips.some(x=>[x.transition,x.audioCrossfade]
-      .some(rule=>rule&&(x.id===c.id||rule.fromId===c.id)));
-    const laneAt=e=>document.elementFromPoint(e.clientX,e.clientY)?.closest('.tl-line')?.closest('.tl-track')?.dataset.trackId;
-    const positionClip=(target,highlight=false)=>{
-      const lane=lanes.get(target);
-      if(lane&&node.parentNode!==lane)lane.append(node);
-      for(const item of lanes.values())item?.classList.toggle('is-drop',highlight&&item===lane);
-    };
-    drag={id:c.id};
-    const move=e=>{
-      if(e.pointerId!==ev.pointerId)return;
-      const threshold=mode==='move'?3:Math.min(3,zoom/project.fps/2);
-      if(!moved && Math.abs(e.clientX-startX)<threshold && Math.abs(e.clientY-ev.clientY)<5)return;
-      moved=true;
-      if(mode==='move')node.classList.add('is-dragging');
-      const delta=(e.clientX-startX)/zoom;
-      const asset=sourceOf(c), fixed=c.kind==='image'||c.kind==='text', fps=project.fps;
-      const edge=n=>snapTo(n,c.id,e.shiftKey,mate?.id);
-      if(mate){
-        c.start=before.start;mate.start=mateStart;
-        const t=laneAt(e);
-        const at=frameCount(edge(before.start+delta));
-        const error=t!==c.trackId?'track':linkedError(c,mate,at);
-        dragError=error?avError[error]:null;
-        if(!error)c.start=mate.start=at/fps;
-        if(mateNode)mateNode.style.left=(mate.start*zoom)+'px';
-      }else if(ripple){
-        Object.assign(c,before);restorePeers();
-        const left=frameCount(before.start), old=frameCount(before.duration), right=left+old;
-        const src=frameCount(before.sourceIn), max=UPPER_TIME*fps;
-        if(mode==='start'){
-          const target=before.start+delta;
-          const step=frameCount(target<0?target:edge(target))-left;
-          const removed=limit(step, fixed?left-max+old:-src,old-1);
-          c.duration=(old-removed)/fps;c.sourceIn=fixed?0:(src+removed)/fps;
-        }else{
-          const cap=fixed?max:Math.min(max,left+availableFrames(asset)-src);
-          c.duration=(limit(frameCount(edge(right/fps+delta)),left+1,cap)-left)/fps;
-        }
-        normaliseClip(c);
-        const adjusted=ripplePlan(before,frameCount(c.duration));
-        dragError=adjusted.error||null;
-        if(dragError)Object.assign(c,before);
-        else for(const [peer,start] of adjusted.changes)peer.start=start;
-        for(const [p] of baseline){const n=nodes.get(p.id);if(n)n.style.left=(p.start*zoom)+'px';}
-      }else if(mode==='move'){
-        const trackId=laneAt(e), track=project.tracks.find(t=>t.id===trackId);
-        if(!track)dragError='타임라인 트랙 위에 놓으세요.';
-        else if(track.locked)dragError='대상 트랙이 잠겨 있어 편집하지 않았어요.';
-        else if(!matchTrack(track,c.kind))dragError='영상·이미지와 오디오는 각각 맞는 트랙에 놓으세요.';
-        else if((track.role==='caption')!==(fromTrack?.role==='caption'))dragError='자막 클립은 자막 트랙 안에서만 이동할 수 있어요.';
-        else if(trackId!==before.trackId&&boundCrossTrack)dragError='전환 또는 크로스페이드를 먼저 제거하고 다른 트랙으로 옮기세요.';
-        else dragError=null;
-        c.start=dragError?before.start:limit(edge(before.start+delta),0,UPPER_TIME-c.duration);
-        c.trackId=dragError?before.trackId:trackId;
-        positionClip(c.trackId,!dragError&&c.trackId!==before.trackId);
-      }else if(mode==='start'){
-        const left=frameCount(before.start), right=left+frameCount(before.duration), src=frameCount(before.sourceIn);
-        const next=limit(frameCount(edge(before.start+delta)),fixed?0:Math.max(0,left-src),right-1);
-        c.start=next/fps;c.duration=(right-next)/fps;
-        c.sourceIn=fixed?0:(src+next-left)/fps;
+    const fps=project.fps,max=UPPER_TIME*fps,ripple=mode!=='move'&&(rippling??!!$('ripple-trim')?.checked);
+    const available=c.kind==='image'||c.kind==='text'?null:availableFrames(sourceOf(c));
+    const before=clone(c),was=clipSpan(c),mateWas=mate&&clipSpan(mate),others=project.clips.filter(x=>x!==c).map(x=>[x,x.start]);
+    const home=project.tracks.find(t=>t.id===before.trackId);
+    const bound=mode==='move'&&project.clips.some(x=>[x.transition,x.audioCrossfade].some(rule=>rule&&(x.id===id||rule.fromId===id)));
+    const restoreClips=()=>{Object.assign(c,before);for(const [x,start] of others)x.start=start;};
+    let undoState=null,error=null,shown='';
+    function update(point){
+      restoreClips();error=null;
+      const exclude=[id,mate?.id],notes=[];let hit,lane=null,fits=true;
+      if(mode==='move'){
+        lane=laneAt(point.clientY);hit=snapPlan(before.start+point.dx/zoom,{exclude,bypass:point.shift,length:was.length});
+        const start=limit(hit.frame,0,max-was.length),target=project.tracks.find(t=>t.id===lane);
+        const problem=mate?lane!==c.trackId?'track':linkedError(c,mate,start):dragUx.laneError({track:target,kind:c.kind,from:home,bound});
+        error=problem?(mate?avError:dragUx.LANE_ERRORS)[problem]:null;fits=start===hit.frame;
+        if(!error){c.start=start/fps;if(mate)mate.start=c.start;else c.trackId=lane;}
       }else{
-        const left=frameCount(before.start), right=left+frameCount(before.duration);
-        const cap=fixed?UPPER_TIME*fps:Math.min(UPPER_TIME*fps,left+availableFrames(asset)-frameCount(before.sourceIn));
-        const next=limit(frameCount(edge(right/fps+delta)),left+1,cap);
-        c.duration=(next-left)/fps;
+        const edge=mode==='start'?was.start:was.start+was.length,aim=edge/fps+point.dx/zoom;
+        // A ripple trim keeps the start in place, so its edge may be pulled past the sequence start.
+        hit=ripple&&aim<0?{frame:frameCount(aim),match:null}:snapPlan(aim,{exclude,bypass:point.shift});
+        const after=dragUx.trimSpan({side:mode,before:was,wanted:hit.frame,max,available,ripple});
+        const actual=mode==='end'?after.start+after.length:was.start+was.length-after.length;
+        fits=actual===hit.frame;
+        const stopped=dragUx.stopReason({side:mode,wanted:hit.frame,actual,after,available});
+        if(stopped)notes.push(dragUx.word(dragUx.STOPS[stopped]));
+        Object.assign(c,{start:after.start/fps,duration:after.length/fps,sourceIn:after.source/fps});
+        if(ripple){
+          const plan=ripplePlan(before,after.length);error=plan.error??null;
+          if(error)Object.assign(c,before);else for(const [peer,start] of plan.changes)peer.start=start;
+          if(plan.changes?.length)notes.push(locale()==='en-US'?plan.changes.length+' later clips move along':'뒤 클립 '+plan.changes.length+'개가 함께 이동해요');
+        }
       }
-      normaliseClip(c);
-      node.style.left=c.start*zoom+'px';node.style.width=Math.max(9,c.duration*zoom)+'px';
-      syncAndDraw(true);
-    };
-    const end=e=>{
-      if(e.pointerId!==ev.pointerId)return;
-      if(e.type==='pointerup'&&moved&&mode==='move')move(e);
-      node.classList.remove('is-dragging');
-      drag=null;document.removeEventListener('pointermove',move);document.removeEventListener('pointerup',end);document.removeEventListener('pointercancel',end);
-      if(project.clipGroups?.length&&!groups.valid(project)){Object.assign(c,before);restorePeers();if(mate)mate.start=mateStart;dragError=groupNotice();}
-      if(e.type==='pointercancel'){Object.assign(c,before);restorePeers();if(mate)mate.start=mateStart;}
-      else if(dragError)notify(dragError,true);
-      else if(moved&&(c.start!==before.start||c.duration!==before.duration||c.trackId!==before.trackId||c.sourceIn!==before.sourceIn)){
-        remember(undoBefore);activeTrack=c.trackId;notify(mate?'영상·오디오를 함께 이동했어요.':ripple?'리플 트리밍으로 뒤 클립을 함께 이동했어요.':mode==='move'?'클립을 이동했어요.':'클립 길이를 바꿨어요.');
-      }
-      if(moved){suppressClick=true;setTimeout(()=>{suppressClick=false;},150);renderTimeline();renderInspector();syncAndDraw(true);}
-    };
-    document.addEventListener('pointermove',move);document.addEventListener('pointerup',end);document.addEventListener('pointercancel',end);
+      normaliseClip(c);placeClips();
+      clipNodes.get(id)?.classList.add(mode==='move'?'is-dragging':'is-trimming');
+      if(mode==='start')clipNodes.get(id)?.style.setProperty('--trim-shift',(was.source-frameCount(c.sourceIn))/fps*zoom+'px');
+      const rows=[{id,trackId:before.trackId,before:was,after:clipSpan(c)}];
+      if(mate)rows.push({id:mate.id,trackId:mate.trackId,before:mateWas,after:clipSpan(mate)});
+      showEdit(point,{mode,rows,hit:fits||error?hit:null,lane,error,notes});
+      const now=shownClips();if(now!==shown&&!dragUx.monitor.visible){shown=now;syncAndDraw(true);}
+    }
+    dragUx.session({event:ev,ids:[id,mate?.id],cursor:mode==='move'?'grabbing':'ew-resize',grow:growTimeline,update,
+      passed:(dx,dy)=>Math.abs(dx)>=(mode==='move'?3:Math.min(3,zoom/fps/2))||Math.abs(dy)>=5,
+      start(){undoState=snapshot();shown=shownClips();},
+      finish(ok,{moved,reason}){
+        if(ok&&!error&&project.clipGroups?.length&&!groups.valid(project))error=groupNotice();
+        const edited=ok&&!error&&(c.start!==before.start||c.duration!==before.duration||c.trackId!==before.trackId||c.sourceIn!==before.sourceIn);
+        if(edited){
+          remember(undoState,mate?['영상·오디오 함께 이동','Move linked clips']:ripple?['리플 트림','Ripple trim']:mode==='move'?['클립 이동','Move clip']:['클립 길이 조절','Trim clip']);
+          activeTrack=c.trackId;notify(mate?'영상·오디오를 함께 이동했어요.':ripple?'리플 트리밍으로 뒤 클립을 함께 이동했어요.':mode==='move'?'클립을 이동했어요.':'클립 길이를 바꿨어요.');
+        }else restoreClips();
+        if(!moved)return;
+        if(ok&&error)notify(dragUx.word(error),true);
+        else if(!ok)notify(dragUx.word(dragUx.CANCELLED[reason]??dragUx.CANCELLED.escape));
+        suppressClick=true;setTimeout(()=>{suppressClick=false;},150);renderTimeline();renderInspector();syncAndDraw(true);
+      }});
   }
   let editBrushLayer=()=>{}, vectorEditor=null, regionEditor=null, fillEditor=null, stampEditor=null;
   const stampVisible=d=>d.version===4?d.layer.visible:d.enabled;
@@ -3174,7 +3296,7 @@
     startTransport(1,true);
   }
   async function save() {
-    if(saving)return false;
+    if(saving||drag)return false;
     saving=true;features.emit('saveState',{state:'saving'});
     const generation=projectGeneration;
     const button=$('project-save');button.disabled=true;
@@ -3183,6 +3305,8 @@
       if(title?.value.trim()&&title.value!==project.name){project.name=title.value;changed();}
       const id=project.id, rev=revision, payload=clone(project);
       const result=groupSaveRevision||subclipSaveRevision?await api('/api/save',JSON.stringify(payload),{'Content-Type':'application/json',...(groupSaveRevision?{'X-Cut-Group-Revision':groupSaveRevision}:{}),...(subclipSaveRevision?{'X-Cut-Subclip-Revision':subclipSaveRevision}:{})}):await json('/api/save',payload);
+      // The saved copy replaces the project, so let a drag that began meanwhile finish first.
+      while(drag)await new Promise(done=>setTimeout(done,50));
       if(projectGeneration!==generation||project.id!==id)return true;
       if(result.project?.version===groups?.VERSION){
         if(typeof result.groupRevision!=='string'||!(/^[0-9a-f]{64}$/).test(result.groupRevision))throw Error(groupNotice());
@@ -3204,7 +3328,7 @@
     finally{saving=false;button.disabled=false;}
   }
   function loadProject(p,groupToken=null,subclipToken=null) {
-    projectGeneration++;groupSaveRevision=groupToken;subclipSaveRevision=subclipToken;
+    endDrag();projectGeneration++;groupSaveRevision=groupToken;subclipSaveRevision=subclipToken;
     cancelWheelZoom();zoomExtentAnchor=0;
     stop();clearCurveAudition();releaseAll();project=p;past=[];future=[];dirty=dirtyGuard.transition(dirty,'open_success').dirty;revision++;capturedRevision=-1;selected=null;playhead=0;activeTrack=project.tracks.find(t=>t.type==='visual')?.id;features.emit('loading',{project});renderAll();
     localStorage.setItem('cutStudioLast',p.id);features.emit('loaded',{project});
@@ -3925,7 +4049,10 @@
   $('asset-list')?.addEventListener('drop',ev=>{if(ev.dataTransfer.files.length){ev.preventDefault();void upload([...ev.dataTransfer.files]);}});
   $('project-name')?.addEventListener('change',ev=>{const v=ev.target.value.trim();if(v&&v!==project.name)mutate(()=>{project.name=v;},['프로젝트 이름 변경','Rename project']);else updateTitle();});
   function zoomViewport(){
-    const scroll=$('timeline-scroll');return scroll?{scroll:Math.max(0,scroll.scrollLeft),width:scroll.clientWidth,header:HEADER}:null;
+    const scroll=$('timeline-scroll');if(!scroll)return null;
+    // scrollLeft is rounded to device pixels. Until someone scrolls, the exact place is known.
+    const left=scroll.scrollLeft===exactScroll?.dom?exactScroll.left:Math.max(0,scroll.scrollLeft);
+    return {scroll:left,width:scroll.clientWidth,header:HEADER};
   }
   function zoomAllowed(){return !drag&&!timelineScrubbing&&!document.querySelector('dialog[open]');}
   function refreshZoomControls(){
@@ -3937,7 +4064,8 @@
     }
     $('timeline-zoom-out').disabled=zoom<=timelineZoom.MIN;
     $('timeline-zoom-in').disabled=zoom>=timelineZoom.MAX;
-    $('timeline-fit-selection').disabled=!project.clips.some(c=>c.id===selected);
+    const chosen=new Set(selectedIds());
+    $('timeline-fit-selection').disabled=!project.clips.some(c=>chosen.has(c.id));
     $('timeline-fit-all').textContent=tr('전체 맞춤');
     $('timeline-fit-selection').textContent=tr('선택 맞춤');
     const overview=timelineZoom.overview(zoom,project.fps),narrow=!overview&&project.clips.some(c=>!timelineZoom.interaction(zoom,project.fps,c.duration).pointer);
@@ -3945,27 +4073,36 @@
     if(mode.textContent!==message)mode.textContent=message;
     mode.title=tr(overview?'확대 후 타임라인에서 직접 편집하세요.':narrow?'짧은 클립: 키보드로 선택하세요.':'정밀 보기');
   }
-  let wheelZoom=null,wheelFrame=0;
+  let wheelZoom=null,wheelFrame=0,pointerAnchor=null;
   function cancelWheelZoom(){if(wheelFrame)cancelAnimationFrame(wheelFrame);wheelFrame=0;wheelZoom=null;}
   function applyViewZoom(plan){
     if(!plan||!zoomAllowed()){refreshZoomControls();return;}
-    cancelWheelZoom();
+    const begun=performance.now();
+    cancelWheelZoom();plannedScroll=plan.scroll;
     zoom=plan.zoom;zoomExtentAnchor=plan.visibleRight??0;renderTimeline();
-    const s=$('timeline-scroll');s.scrollLeft=timelineZoom.clampScroll(plan.scroll,s.scrollWidth,s.clientWidth);
+    plannedScroll=null;
+    const s=$('timeline-scroll'),left=timelineZoom.clampScroll(plan.scroll,s.scrollWidth,s.clientWidth);
+    s.scrollLeft=left;exactScroll={left,dom:s.scrollLeft};refreshClipWindow();
+    window.CutStudioTimelinePerformance?.painted('zoom',begun);
   }
   function zoomAround(next,pointer=null){
     if(!zoomAllowed()){refreshZoomControls();return;}
-    const plan=timelineZoom.anchor(zoomViewport(),zoom,next,pointer===null?{playhead}:{pointer});
+    const scroll=$('timeline-scroll'),view=zoomViewport(),last=pointerAnchor;
+    // A pointer that rests keeps its time over many steps, also after an end of the timeline stopped the view.
+    const held=pointer!==null&&last&&last.project===project.id&&last.zoom===zoom&&last.dom===scroll.scrollLeft&&Math.abs(last.x-pointer)<=1?last.time:null;
+    const plan=timelineZoom.anchor(view,zoom,next,pointer===null?{playhead}:{pointer,held});
     applyViewZoom(plan);
+    pointerAnchor=plan&&pointer!==null?{project:project.id,zoom,dom:scroll.scrollLeft,x:pointer,time:plan.time}:null;
   }
   function fitTimeline(selection){
     if(!zoomAllowed())return;
-    const clip=selection?project.clips.find(c=>c.id===selected):null;
-    if(selection&&!clip)return;
+    const chosen=new Set(selection?selectedIds():[]),clips=project.clips.filter(c=>chosen.has(c.id));
+    if(selection&&!clips.length)return;
     const projectEnd=timelineZoom.projectEnd(project);
     if(!selection&&projectEnd===null)return;
-    const end=selection?Math.min(UPPER_TIME,clip.start+clip.duration):Math.max(projectEnd,window.CutStudioProjectNotes.extent(project));
-    const plan=timelineZoom.fit(zoomViewport(),selection?clip.start:0,selection?end:end||20);
+    const start=selection?Math.min(...clips.map(c=>c.start)):0;
+    const end=selection?Math.min(UPPER_TIME,Math.max(...clips.map(c=>c.start+c.duration))):Math.max(projectEnd,window.CutStudioProjectNotes.extent(project));
+    const plan=timelineZoom.fit(zoomViewport(),start,selection?end:end||20);
     if(!plan)return;applyViewZoom(plan);
     if(!plan.fits)notify('현재 창에서는 전체 범위를 한 번에 표시할 수 없어요.',true);
   }
@@ -3979,20 +4116,41 @@
   button('timeline-zoom-out',()=>zoomAround(zoom/1.25));
   button('timeline-zoom-in',()=>zoomAround(zoom*1.25));
   button('timeline-fit-all',()=>fitTimeline(false));button('timeline-fit-selection',()=>fitTimeline(true));
+  // The steps of one frame are combined. `power` is the natural logarithm of the zoom factor.
+  function queueZoom(x,power){
+    wheelZoom={pid:project.id,x,power:limit((wheelZoom?.pid===project.id?wheelZoom.power:0)+power,-1.2,1.2)};
+    if(!wheelFrame)wheelFrame=requestAnimationFrame(()=>{
+      wheelFrame=0;const pending=wheelZoom;wheelZoom=null;
+      if(pending?.pid===project.id&&zoomAllowed())zoomAround(zoom*Math.exp(pending.power),pending.x);
+    });
+  }
+  // The pointer's place in the visible timeline, or null outside the lanes.
+  function zoomPointer(ev){
+    const scroll=$('timeline-scroll'),v=zoomViewport(),x=ev.clientX-scroll.getBoundingClientRect().left-scroll.clientLeft;
+    return !v||x<HEADER||x>v.width?null:x;
+  }
+  const wheelPixels=ev=>limit(ev.deltaY*(ev.deltaMode===1?16:ev.deltaMode===2?$('timeline-scroll').clientWidth:1),-240,240);
   $('timeline-scroll')?.addEventListener('wheel',ev=>{
     if(!ev.altKey||ev.ctrlKey||ev.metaKey||ev.shiftKey||ev.isComposing||!zoomAllowed()||!ev.target.closest?.('.tl-line'))return;
     if(document.activeElement?.matches?.('textarea,input:not([type=range]):not([type=checkbox]),[contenteditable]:not([contenteditable=false])'))return;
-    const scroll=$('timeline-scroll'),v=zoomViewport(),x=ev.clientX-scroll.getBoundingClientRect().left-scroll.clientLeft;
-    if(!v||x<HEADER||x>v.width||!Number.isFinite(ev.deltaY)||ev.deltaY===0)return;
-    const delta=Math.max(-240,Math.min(240,ev.deltaY*(ev.deltaMode===1?16:ev.deltaMode===2?v.width:1)));
-    ev.preventDefault();
-    const prev=wheelZoom?.pid===project.id?wheelZoom.delta:0;
-    wheelZoom={pid:project.id,x,delta:Math.max(-480,Math.min(480,prev+delta))};
-    if(!wheelFrame)wheelFrame=requestAnimationFrame(()=>{
-      wheelFrame=0;const pending=wheelZoom;wheelZoom=null;
-      if(pending?.pid===project.id&&zoomAllowed())zoomAround(zoom*Math.exp(-pending.delta*.0025),pending.x);
-    });
+    const x=zoomPointer(ev);if(x===null||!Number.isFinite(ev.deltaY)||ev.deltaY===0)return;
+    ev.preventDefault();queueZoom(x,-wheelPixels(ev)*.0025);
   },{passive:false});
+  // A trackpad pinch arrives as a wheel event with Control, and in Safari as gesture events.
+  $('timeline-scroll')?.addEventListener('wheel',ev=>{
+    if(!ev.ctrlKey||ev.altKey||ev.metaKey||ev.shiftKey)return;
+    ev.preventDefault();
+    const x=zoomPointer(ev),step=wheelPixels(ev);
+    if(x!==null&&step&&zoomAllowed())queueZoom(x,-step*(Math.abs(step)<40?.01:.0025));
+  },{passive:false});
+  let gestureScale=1;
+  $('timeline-scroll')?.addEventListener('gesturestart',ev=>{ev.preventDefault();gestureScale=1;});
+  $('timeline-scroll')?.addEventListener('gesturechange',ev=>{
+    ev.preventDefault();const x=zoomPointer(ev);
+    if(!(ev.scale>0))return;
+    if(x!==null&&zoomAllowed())queueZoom(x,Math.log(ev.scale/gestureScale));
+    gestureScale=ev.scale;
+  });
   window.addEventListener('cutstudio:language',refreshZoomControls);
   $('new-project-form')?.addEventListener('submit',ev=>{
     ev.preventDefault();const frm=new FormData(ev.target);const size=String(frm.get('profile')||'1920x1080').split('x').map(Number);
@@ -4003,7 +4161,7 @@
     apply:metadata=>mutate(()=>{if(Object.keys(metadata).length)project.projectMetadata=metadata;else delete project.projectMetadata;},['프로젝트 메타데이터 변경','Change project metadata']),notify});
   button('project-new',newProject);button('project-save',save);button('project-open',openProjects);button('project-export',exportProject);
   button('undo',undo);button('redo',redo);button('add-text',addText);button('add-track',()=>addTrack('visual'));button('add-audio-track',()=>addTrack('audio'));
-  button('split-clip',splitClip);button('delete-clip',()=>removeClip());button('playback-toggle',togglePlayback);
+  button('split-clip',()=>splitClip());button('delete-clip',()=>removeClip());button('playback-toggle',togglePlayback);
   groups?.mount({getProject:()=>project,getSelection:()=>selected,getSelected:()=>selectedIds(),getRevision:()=>revision,busy:()=>!!drag,
     stop,makeId:uid,label,notify,language:locale,
     ordinaryCopy:async()=>{const copy=await json('/api/clip-groups/ordinary-copy',{project:clone(project),acknowledged:true});
@@ -4104,7 +4262,7 @@
     const actions={save,undo,redo,play:togglePlayback,reverse:()=>shuttle(-1),stop,forward:()=>shuttle(1),
       previous:()=>{stop();setTime(frame(playhead-1/project.fps));},
       next:()=>{stop();setTime(frame(playhead+1/project.fps));},
-      split:splitClip,remove:()=>removeClip()};
+      split:()=>splitClip(),remove:()=>removeClip()};
     void actions[routing.action]();
   });
   window.CutStudioAdjustment?.mount({
@@ -5124,7 +5282,9 @@
     adopt,save,loadProject,openSaved,safeToChange,flushDraft,recoverDraft,addTrack,addText,addAsset,updateClip,removeClip,duplicateClip,splitClip,editClips,ripplePlan,
     openSource,upload,getFrameLayers,exportProject,renderQueue,rangeOk,renderAll,renderTimeline,renderInspector,renderAssets,refreshMarkers,
     redraw:()=>syncAndDraw(true),composite:(ctx,time,media,options={})=>{const snap={ctx,time,media,...options};syncAndDraw(true,snap);return !snap.incomplete;},
-    audioBuses:()=>audioMeter?.buses()??new Map(),releaseAll,cleanupMedia,sourceMedia,mediaTime,previewSource,cutAt,snapTo,desiredExtent,titleFonts:()=>availableTitleFonts
+    audioBuses:()=>audioMeter?.buses()??new Map(),releaseAll,cleanupMedia,sourceMedia,mediaTime,previewSource,cutAt,snapTo,desiredExtent,titleFonts:()=>availableTitleFonts,
+    get snapping(){return snapEnabled;},snapPlan,assetSnap,showEdit,laneAt,clipSpan,growTimeline,revealClip,clipNode:id=>clipNodes.get(id)??null,laneLine:id=>laneLines.get(id)??null,
+    dragClip:beginClipDrag,setDrag(state){drag=state;},ripplePlan,rippleDelete,detachAudio,unlinkAV,relinkAV,blockFrameMask
   }));
   (async ()=>{
     renderAll();

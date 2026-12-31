@@ -132,6 +132,8 @@
      source:'There are not enough source frames in that direction.'}
  };
  const word=()=>strings[document.documentElement.lang==='en'?'en':'ko'];
+ // The sentence for an `error` of plan(), in the language of the page.
+ const reason=key=>word()[key]??'';
  const node=(tag,parent,text)=>{
    const n=document.createElement(tag);if(text!=null)n.textContent=text;parent?.append(n);return n;
  };
@@ -211,7 +213,7 @@
    });
    window.addEventListener('cutstudio:language',syncLabels);syncLabels();
  }
- const api=Object.freeze({plan,mount});
+ const api=Object.freeze({plan,reason,mount});
  if(typeof window==='object')window.CutStudioPrecisionEdit=api;
  if(typeof module==='object')module.exports=api;
 })();

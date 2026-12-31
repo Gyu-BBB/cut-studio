@@ -36,7 +36,7 @@ MODULES=(
     'media_thumbnails','scene_detect','media_transcode','media_generators',
     'stream_mapping','audio_recording','speech_captions','clip_library',
     'kdenlive_project','audio_scrub',
-    'marker_exchange',
+    'marker_exchange','waveform_channels','timeline_telemetry',
 )
 
 

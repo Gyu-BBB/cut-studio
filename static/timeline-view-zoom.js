@@ -24,10 +24,11 @@
     if(zoom>=56)return 1;if(zoom>=30)return 2;if(zoom>=16)return 5;
     return [5,10,15,30,60,120,300,600,1200].find(n=>n*zoom>=40)??1200;
   }
-  function anchor(v,oldZoom,newZoom,{pointer=null,playhead=null}={}){
+  // `held` is the exact time an earlier step kept under a pointer that has not moved since.
+  function anchor(v,oldZoom,newZoom,{pointer=null,playhead=null,held=null}={}){
     const z=scale(newZoom),old=scale(oldZoom);if(!viewOk(v)||z===null||old===null)return null;
     let time,x;
-    if(pointer!==null){if(!finite(pointer)||pointer<v.header||pointer>v.width)return null;x=pointer;time=clamp((v.scroll+x-v.header)/old,0,MAX_TIME);}
+    if(pointer!==null){if(!finite(pointer)||pointer<v.header||pointer>v.width)return null;x=pointer;time=clamp(finite(held)?held:(v.scroll+x-v.header)/old,0,MAX_TIME);}
     else{if(!finite(playhead)||playhead<0||playhead>MAX_TIME)return null;time=playhead;x=v.header+time*old-v.scroll;
       if(x<v.header||x>v.width)x=v.header+(v.width-v.header)/2;
     }
@@ -54,7 +55,25 @@
     const width=duration*zoom,detail=!overview(zoom,fps);
     return {width,pointer:detail&&width>=24,keyboard:detail&&width>=1-1e-8};
   }
-  const api={MIN,MAX,STEP,MAX_TIME,MAX_EXTENT,scale,projectEnd,extent,tickSpacing,anchor,fit,clampScroll,overview,interaction};
+  // The seconds worth drawing: the visible lane area and a margin on both sides.
+  function span(v,zoom,margin=600){
+    if(!viewOk(v)||!scale(zoom))return null;
+    return {from:Math.max(0,(v.scroll-margin)/zoom),to:(v.scroll+v.width-v.header+margin)/zoom};
+  }
+  // Clips that need a node. Every track also keeps its nearest clip on both sides, so the
+  // Tab key can walk along a track. `keep` holds clips that must stay, such as a dragged one.
+  function visibleClips(clips,part,keep=[]){
+    const ids=new Set(),before=new Map(),after=new Map(),wanted=new Set(keep);
+    for(const c of clips){
+      const end=c.start+c.duration;
+      if(!part||wanted.has(c.id)||c.start<part.to&&end>part.from){ids.add(c.id);continue;}
+      const side=end<=part.from?before:after,best=side.get(c.trackId);
+      if(!best||(side===before?end>best.start+best.duration:c.start<best.start))side.set(c.trackId,c);
+    }
+    for(const side of [before,after])for(const c of side.values())ids.add(c.id);
+    return ids;
+  }
+  const api={MIN,MAX,STEP,MAX_TIME,MAX_EXTENT,scale,projectEnd,extent,tickSpacing,anchor,fit,clampScroll,overview,interaction,span,visibleClips};
   if(typeof module==='object'&&module.exports)module.exports=api;
   if(root)root.CutStudioTimelineViewZoom=api;
 })(typeof window==='object'?window:null);
