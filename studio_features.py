@@ -100,7 +100,7 @@ class Registry:
         self.root={};self.track={};self.clip={};self.marker={}
         self.effects={}
         self._prepare=[];self._video_tail=[];self._audio_tail=[];self._clip_audio=[];self._remap=[];self._in_use=[];self._after_save=[]
-        self._companions=[];self._render=[]
+        self._companions=[];self._render=[];self._track_layer=[]
 
     # -- HTTP ---------------------------------------------------------------
     def _route(self,method,name,fn):
@@ -255,7 +255,9 @@ class Registry:
         self._add(self._audio_tail,fn,order)
 
     def clip_audio(self,fn,order=100):
-        """``fn(clip)`` returns FFmpeg audio filters applied to one clip before its fades."""
+        """``fn(clip)`` returns FFmpeg audio filters applied to one clip before its fades.
+
+        A negative ``order`` runs before the clip's own ``audioFX``, the others run after it."""
         self._add(self._clip_audio,fn,order)
 
     def companions(self,fn):
@@ -286,6 +288,13 @@ class Registry:
         if not saved:return {}
         return {'companions':[{'filename':target.name,'url':'/exports/'+quote(target.name)} for target in saved]}
 
+    def track_layer(self,fn):
+        """``fn(track, stage)`` returns keyword arguments for ``track_layers.Rule``, or None.
+
+        A track with a rule is composited on transparent layers of its own.  The finished layers are
+        processed and then merged over the lower tracks.  Later hooks override earlier ones."""
+        self._track_layer.append(fn)
+
     def effect(self,kind,normalize,render,*,temporal=False,label=None):
         """Add a visual effect type.
 
@@ -313,6 +322,16 @@ class Registry:
         for _,_,fn in self._video_tail:label=fn(project,label,stage)
         return label
 
+    def track_rules(self,project,stage):
+        """The ``track_layers.Rule`` of every track that asked for a layer of its own."""
+        from track_layers import Rule
+        rules={}
+        for track in project['tracks']:
+            parts={}
+            for fn in self._track_layer:parts.update(fn(track,stage) or {})
+            if parts:rules[track['id']]=Rule(**parts)
+        return rules
+
     def _filters(self,rows,value):
         found=[]
         for _,_,fn in rows:
@@ -324,8 +343,11 @@ class Registry:
         """Filters for the programme mix, each followed by a comma so they precede the limiter."""
         return ''.join(part+',' for part in self._filters(self._audio_tail,project))
 
+    def clip_audio_prefix(self,clip):
+        return ''.join(','+part for part in self._filters([row for row in self._clip_audio if row[0]<0],clip))
+
     def clip_audio_suffix(self,clip):
-        return ''.join(','+part for part in self._filters(self._clip_audio,clip))
+        return ''.join(','+part for part in self._filters([row for row in self._clip_audio if row[0]>=0],clip))
 
 
 def load(names):

@@ -38,6 +38,7 @@ import nested_preview, nested_project_store, rgb_video_adjustment, layer_style_o
 import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow, lens_warp, noise_grain, photo_filters, mask_compound
 import hardware_diagnostics, encode_policy, loudness_export, export_bitrate, output_cadence, output_size
 import mask_similarity, range_prefix, vfr_predecessor, long_proxy_clock
+import effect_scopes, track_layers
 from mask_refinement import feather_amount, alpha_filter
 import color_curves, sampled_blur, sdr_grade, title_typography, media_bin, source_metadata, multicam_timecode
 import project_authored_metadata
@@ -1433,6 +1434,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
         # Audio solo never removes a visual layer. Legacy mute still hides/mutes the track.
         track_gain={t['id']:10**(t.get('audioGainDb',0)/20)
                     for t in project['tracks'] if not t['muted'] and (not solo or t['id'] in solo)}
+        buses=effect_scopes.AudioBuses(project,track_gain);track_gain=buses.clip_gain
         # Same track: later array item is on top. Later visual track is on top of all preceding tracks.
         ordered=sorted(project['clips'],key=lambda c:ts[c['trackId']])
         matte_tracks,matte_sources=track_matte.sources(project)
@@ -1501,8 +1503,14 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 enabled=[]
             leading=0
             if preview is not None:visual,leading=preview.prepare(project,graph,visual,temp,duration)
+            scope_stage=SimpleNamespace(graph=graph,add_input=add_input,tag='scope',width=w,height=h,canvas=(w,h),fps=fps,start=0,
+                duration=duration,frames=round(duration*fps),kind='video',clip=None,temp=temp,localpath=localpath,transparent=transparent,region=region)
+            layers=track_layers.TrackLayers(scope_stage,[] if audio_only else enabled,FEATURES.track_rules(project,scope_stage))
+            if not audio_only:effect_scopes.require_time(project,layers,scope_stage,FEATURES.app,
+                ISOLATED_RENDER_WALL_SECONDS if isolated_assets is not None else ORDINARY_RENDER_WALL_SECONDS)
             for i,c in enumerate(enabled):
                 if preview is not None and (c:=preview.clip(c)) is None:continue
+                visual=layers.advance(c['trackId'],visual)
                 d=c['duration']; start=c['start']; source=c['sourceIn']; kind=c['kind']; volume=c['volume']*track_gain.get(c['trackId'],0)
                 rate=c.get('ratePercent',100); hold=c.get('freezeAt'); reversed_video=c.get('reverseVideo',False); read_source=source if hold is None else hold
                 speed_curve=clip_retime.curve_start(c.get('speedCurve')) is not None
@@ -1566,6 +1574,9 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                                  f'setpts=N/({fps}*TB)+{start:.9f}/TB[styled{i}]')
                     visible=f'gte(t,{start-1e-7:.9f})*lt(t,{start+d-1e-7:.9f})'
                     overlay=f'overlay=x=0:y=0:enable={quote_graph(visible)}:eof_action=pass:repeatlast=0:format=auto:alpha=straight'
+                    if layers.holds(c):
+                        layers.over(c,f'styled{i}',overlay,f'v{i}')
+                        continue
                     if c.get('blendMode'):
                         # Use a full-length transparent styled foreground exactly once per layer.
                         clear=nxt;nxt+=1
@@ -1787,11 +1798,12 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                             # Apply after the normal YUV-to-RGBA resize so the
                             # unmasked RGB bytes are identical to the normal path.
                             for recipe in adjust:chain+=adjustment_layers.filters(recipe)
-                        if c.get('lutId'):
-                            lut=DATA/'luts'/(c['lutId']+'.cube')
-                            chain += [f"lut3d=file={localpath(lut)}:interp=trilinear",'format=rgba']
-                        for fx_no,fx in enumerate(c.get('effects',[])):
-                            if not fx['enabled']:continue
+                        for fx_no,fx in enumerate([*c.get('effects',[]),None]):
+                            # Source effects come first, then the LUT of the clip, then its own effects.
+                            if fx_no==c.get('sourceEffectCount',0) and c.get('lutId'):
+                                lut=DATA/'luts'/(c['lutId']+'.cube')
+                                chain += [f"lut3d=file={localpath(lut)}:interp=trilinear",'format=rgba']
+                            if fx is None or not fx['enabled']:continue
                             if fx['type'] in FEATURES.effects:
                                 chain=FEATURES.apply_effect(chain,fx,SimpleNamespace(graph=graph,add_input=add_input,tag=f'feature{i}_{fx_no}',
                                     width=cw,height=ch,canvas=(w,h),fps=fps,start=0 if static_effect or static_refined_mask else start,
@@ -1995,7 +2007,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     visibility=f"gte(t,{visible_at:.9f})*lt(t,{visible_until:.9f})"
                     if exact_bounds:
                         visibility=f"gte(n,{first})*lt(n,{first+count})"
-                        if leading:visibility=f"gte(n,{first-leading})*lt(n,{first+count-leading})"
+                        if leading and not layers.holds(c):visibility=f"gte(n,{first-leading})*lt(n,{first+count-leading})"
                     overlay_line=f'[{visual}][clip{i}]overlay=x={quote_graph(x)}:y={quote_graph(y)}:enable={quote_graph(visibility)}:eof_action=pass:repeatlast=0:format=auto[v{i}]'
                     if transparent:
                         # Keep straight alpha across layers. A forced RGB output here would flatten the backdrop.
@@ -2010,6 +2022,9 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                         if transparent:raise ValueError('투명 MOV는 푸시·슬라이드 전환을 지원하지 않아요. 불투명 형식을 선택하세요.')
                         if has_lower_visual(c,transition,enabled,ts):
                             raise ValueError('푸시·슬라이드 전환과 아래 영상 트랙이 겹쳐요. 아래 트랙을 숨기거나 전환을 바꾸세요.')
+                    if layers.holds(c) and not (transparent and transition and not transition['kind'].startswith('wipe')):
+                        layers.place(i,c,transition,x,y,visibility)
+                    elif transition and transition['kind'] in SPATIAL:
                         parts,visual=wrap_spatial_transition(visual,i,c,transition,x,y)
                         graph.extend(parts)
                     elif transition and transition['kind']==MATCH:
@@ -2041,7 +2056,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                             lambda cmd:run_staged_reader(token,cmd,6,False,curve_audio.ERROR)):return
                     index=nxt;nxt+=1
                     args+=['-f','f32le','-ar','48000','-ac','2','-i',str(raw_audio)]
-                    graph.append(f'[{index}:a]asetpts=N/SR/TB,adelay={first*step}S:all=1,volume={volume:.6f}[a{i}]')
+                    graph.append(f'[{index}:a]asetpts=N/SR/TB{FEATURES.clip_audio_prefix(c)},adelay={first*step}S:all=1,volume={volume:.6f}[a{i}]')
                     if stems and stems.master_reference:
                         graph.append(f'[a{i}]asplit=2[stema{i}][mastera{i}]')
                         stem_labels[c['trackId']].append(f'stema{i}')
@@ -2055,7 +2070,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     index=nxt;nxt+=1
                     args+=file_input(path.suffix.lower())+['-vn','-t',f'{source+d+.05:.6f}','-i',str(path)]
                     reverse_audio=clip_retime.reverse_audio_filter(source_frame,count,first,fps)
-                    graph.append(f'[{index}:a]{reverse_audio},volume={volume:.6f}[a{i}]')
+                    graph.append(f'[{index}:a]{reverse_audio}{FEATURES.clip_audio_prefix(c)},volume={volume:.6f}[a{i}]')
                     if stems and stems.master_reference:
                         graph.append(f'[a{i}]asplit=2[stema{i}][mastera{i}]')
                         stem_labels[c['trackId']].append(f'stema{i}')
@@ -2068,7 +2083,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                         audio_index=nxt;nxt+=1
                         args+=file_input(path.suffix.lower())+['-enable_drefs','0','-use_absolute_path','0',
                             *(['-c:a','aac'] if isolated_assets is not None else []),'-vn','-t',f'{source+d+.12:.6f}','-i',str(path)]
-                    fx=audio_fx.filter_suffix(c.get('audioFX'))+FEATURES.clip_audio_suffix(c)
+                    fx=FEATURES.clip_audio_prefix(c)+audio_fx.filter_suffix(c.get('audioFX'))+FEATURES.clip_audio_suffix(c)
                     fades=''
                     if c['audioFadeIn']: fades+=f",afade=t=in:st=0:d={c['audioFadeIn']:.6f}"
                     if c['audioFadeOut']: fades+=f",afade=t=out:st={d-c['audioFadeOut']:.6f}:d={c['audioFadeOut']:.6f}"
@@ -2097,6 +2112,10 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                         aud.append(f'mastera{i}')
                     else:
                         (stem_labels[c['trackId']] if stems else aud).append(f'a{i}')
+            visual=layers.advance(None,visual)
+            if buses.buses:
+                aud=[aud[0],*buses.mix(graph,aud[1:],enabled,duration,'bus')]
+                stem_labels={track:buses.mix(graph,labels,enabled,duration,f'stembus{ts[track]}x') for track,labels in stem_labels.items()}
             vtrim=atrim=''
             if region:
                 vtrim=f'trim=start_frame={region[0]-leading}:end_frame={region[1]-leading},setpts=PTS-STARTPTS,'
@@ -2106,10 +2125,10 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
             if not audio_only:
                 visual=FEATURES.finish_video(project,visual,SimpleNamespace(graph=graph,add_input=add_input,tag='featuretail',
                     width=w,height=h,canvas=(w,h),fps=fps,start=0,duration=duration,frames=round(duration*fps),kind='program',
-                    clip=None,temp=temp,localpath=localpath,transparent=transparent))
+                    clip=None,temp=temp,localpath=localpath,transparent=transparent,region=region))
                 graph.append(f'[{visual}]{vtrim}{cadence}{sizing}format={pixel_format}[outv]')
             if stems:
-                audio_stems.append_mix(graph,stems,stem_labels,aud[1:],atrim)
+                audio_stems.append_mix(graph,stems,stem_labels,aud[1:],atrim,FEATURES.finish_audio(project))
             elif not sequence:
                 graph.append(''.join(f'[{x}]' for x in aud)+f'amix=inputs={len(aud)}:duration=first:normalize=0,{FEATURES.finish_audio(project)}alimiter=limit=.97:latency=1{atrim}[outa]')
             filters=temp/'filters.txt'

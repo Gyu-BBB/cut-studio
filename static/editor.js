@@ -1047,7 +1047,12 @@
   window.CutStudioUnusedBinAssets.mount({
     getProject:()=>project,getRevision:()=>revision,locale,
     busy:()=>saving||exporting||importing||playing||!!drag||!!sourceSession||proxies.size>0||hardwareProxyPending.size>0||hardwareProxySelections.size>0||proxyPicks.size>0||batchStarting||batchCancelling||proxyBatch?.state==='running',
-    commit:result=>mutate(()=>Object.assign(project,result.fields),['미사용 미디어 등록 제거','Remove unused media'])
+    commit:result=>mutate(()=>{
+      const kept=new Set(result.fields.assets.map(x=>x.id));
+      Object.assign(project,result.fields);
+      for(const id of Object.keys(project.binEffects??{}))if(!kept.has(id))window.CutStudioEffectScopes?.moveSource(project,id,null);
+      if(project.binEffects&&!Object.keys(project.binEffects).length)delete project.binEffects;
+    },['미사용 미디어 등록 제거','Remove unused media'])
   });
   const assetUsage=window.CutStudioAssetUsage.mount({
     getProject:()=>project,locale,retime:window.CutStudioRetime,
@@ -2587,7 +2592,7 @@
     if(!(el instanceof HTMLImageElement)){el.pause();el.removeAttribute('src');el.load();}
     else el.removeAttribute('src');
   }
-  function releaseItem(m){window.CutStudioAudioFX?.release(m);m.input?.disconnect();m.gain?.disconnect();release(m.el);}
+  function releaseItem(m){window.CutStudioAudioFX?.release(m);if(m.sourceStage)window.CutStudioAudioFX?.release(m.sourceStage);m.source?.disconnect();m.input?.disconnect();m.gain?.disconnect();release(m.el);}
   function releaseAll(){for(const m of mediaByClip.values())releaseItem(m);mediaByClip.clear();failed.clear();}
   function cleanupMedia(){
     const ids=new Set(project.clips.map(c=>c.id));
@@ -2678,7 +2683,10 @@
     const effectLimit=reduction<1?Math.min(1280,Math.max(viewCanvas.width,viewCanvas.height)):1280;
     draw.save();if(reduction!==1)draw.scale(reduction,viewCanvas.height/sceneH);
     const crossfades=snap?null:window.CutStudioAudioCrossfade?.intervals(trScene);
+    // A track with its own effects is drawn on a transparent layer first.
+    const stage=draw,layers=features.filter('trackLayers',null,{draw,canvas:viewCanvas,time:t,snap,view,scale:reduction});
     for(const c of view){
+      const draw=layers?.target(c)??stage;
       const a=sourceOf(c), w=sceneW,h=sceneH;
       const fraction=limit((t-c.start)/c.duration,0,1);
       const viz=window.CutStudioTransformKeys?.sample(c.transformKeys,fraction)||{};
@@ -2708,7 +2716,7 @@
         if(native&&media.paused&&!failed.has(c.id))media.play()?.catch(()=>{});
       }
       if(c.kind==='audio')continue;
-      const transitionState=window.CutStudioTransitions?.begin(draw,c,trScene,t,w,h,tracks);
+      const transitionState=window.CutStudioTransitions?.begin(draw,c,trScene,t,w,h,tracks,draw!==stage);
       if(transitionState?.match){
         const previous=trScene.find(x=>x.id===c.transition.fromId);
         const api=window.CutStudioMotionMatch;
@@ -2768,6 +2776,8 @@
             if(!snap&&!rgbVideoWarned.has(c.id)){rgbVideoWarned.add(c.id);notify(rgb.videoMessage(),true);}
           }
           adjusted=rgb?.apply(project,c,stable,aw,ah,a)??stable;
+          adjusted=features.filter('sourcePicture',adjusted,c,{snap,time:t,width:aw,height:ah,scale:size});
+          if(!adjusted)throw Error('The source effects could not be drawn.');
         }
         catch{if(snap)snap.incomplete=true;draw.restore();window.CutStudioTransitions?.end(draw,transitionState,w,h);continue;}
         const graded=c.lutId?window.CutStudioLut?.apply(c.lutId,adjusted,aw,ah,()=>syncAndDraw(true))??adjusted:adjusted;
@@ -2875,6 +2885,7 @@
       draw.restore();
       window.CutStudioTransitions?.end(draw,transitionState,w,h);
     }
+    layers?.finish();
     draw.restore();
     features.emit('composited',{draw,canvas:viewCanvas,time:t,snap,scale:reduction});
     if(snap){draw.restore();return;}
@@ -3121,7 +3132,7 @@
   function volumePreview(c,media,fade=1,volume=c.volume){
     const m=mediaByClip.get(c.id);
     if(audioContext && m && !m.gain){
-      try{m.input=audioContext.createMediaElementSource(media);m.gain=audioContext.createGain();m.input.connect(m.gain);}catch{}
+      try{m.source=audioContext.createMediaElementSource(media);m.input=audioContext.createGain();m.gain=audioContext.createGain();m.source.connect(m.input);m.input.connect(m.gain);m.sourceStage={input:m.source,gain:m.input};}catch{}
     }
     if(m?.gain&&m.outputTrack!==c.trackId){
       try{
@@ -3135,7 +3146,7 @@
       }
     }
     const localVolume=(c.audioDetached?0:volume)*fade*(m?.mixed?1:audioMeter?.trackMultiplier(c.trackId)??1);
-    if (m?.gain){window.CutStudioAudioFX?.apply(audioContext,m,c.audioFX);media.volume=1;m.gain.gain.value=localVolume;}
+    if (m?.gain){window.CutStudioAudioFX?.apply(audioContext,m.sourceStage,features.filter('sourceAudio',null,c));window.CutStudioAudioFX?.apply(audioContext,m,features.filter('clipAudio',c.audioFX,c));media.volume=1;m.gain.gain.value=localVolume;}
     else media.volume=limit(localVolume,0,1);
   }
   function startTransport(rate, replayFromEnd=false){
@@ -4263,6 +4274,7 @@
             project.assets=project.assets.filter(x=>x.id!==old);
             const folder=project.mediaBin?.assignments;
             if(folder?.[old]!=null){folder[asset.id]=folder[old];delete folder[old];}
+            window.CutStudioEffectScopes?.moveSource(project,old,asset.id);
           }
         }else{
           const clip=normaliseClip({...baseClip(),id:uid(),trackId:ctx.trackId,assetId:asset.id,kind:'image',start:ctx.time,duration:4,fillDocument:doc});
@@ -4299,6 +4311,7 @@
           project.assets=project.assets.filter(a=>a.id!==old);
           const folder=project.mediaBin?.assignments;
           if(folder?.[old]!=null){folder[asset.id]=folder[old];delete folder[old];}
+            window.CutStudioEffectScopes?.moveSource(project,old,asset.id);
         }
       },['리터칭 저장','Save retouch']);
     }
@@ -4331,6 +4344,7 @@
           project.assets=project.assets.filter(a=>a.id!==old);
           const folder=project.mediaBin?.assignments;
           if(folder?.[old]!=null){folder[asset.id]=folder[old];delete folder[old];}
+            window.CutStudioEffectScopes?.moveSource(project,old,asset.id);
         }
       },['선택 영역 채우기','Fill selected region']);
     }
@@ -4364,6 +4378,7 @@
             project.assets=project.assets.filter(a=>a.id!==old);
             const folders=project.mediaBin?.assignments;
             if(folders?.[old]!=null){folders[asset.id]=folders[old];delete folders[old];}
+            window.CutStudioEffectScopes?.moveSource(project,old,asset.id);
           }
         }else{
           const clip=normaliseClip({...baseClip(),id:uid(),trackId,assetId:asset.id,kind:'image',start:time,duration:4,vectorDocument:doc});
@@ -4636,6 +4651,7 @@
               project.assets=project.assets.filter(a=>a.id!==old);
               const folders=project.mediaBin?.assignments;
               if(folders?.[old]!=null){folders[asset.id]=folders[old];delete folders[old];}
+            window.CutStudioEffectScopes?.moveSource(project,old,asset.id);
             }
             selected=editing.id;activeTrack=editing.trackId;
           }else{
@@ -5108,7 +5124,7 @@
     adopt,save,loadProject,openSaved,safeToChange,flushDraft,recoverDraft,addTrack,addText,addAsset,updateClip,removeClip,duplicateClip,splitClip,editClips,ripplePlan,
     openSource,upload,getFrameLayers,exportProject,renderQueue,rangeOk,renderAll,renderTimeline,renderInspector,renderAssets,refreshMarkers,
     redraw:()=>syncAndDraw(true),composite:(ctx,time,media,options={})=>{const snap={ctx,time,media,...options};syncAndDraw(true,snap);return !snap.incomplete;},
-    releaseAll,cleanupMedia,sourceMedia,mediaTime,previewSource,cutAt,snapTo,desiredExtent,titleFonts:()=>availableTitleFonts
+    audioBuses:()=>audioMeter?.buses()??new Map(),releaseAll,cleanupMedia,sourceMedia,mediaTime,previewSource,cutAt,snapTo,desiredExtent,titleFonts:()=>availableTitleFonts
   }));
   (async ()=>{
     renderAll();

@@ -42,7 +42,7 @@ function spatialAt(clips,t){
  return clips.some(c=>(spatial(c.transition?.kind)||c.transition?.kind==='matchMove')&&t>=c.start-eps&&t<c.start+c.transition.duration-eps&&active(c,clips));
 }
 let copyCanvas,copyCtx;
-function shiftScene(draw,dx,dy,w,h){
+function shiftScene(draw,dx,dy,w,h,layer){
  if(!dx&&!dy)return;
  if(!copyCanvas){
   copyCanvas=document.createElement('canvas');copyCtx=copyCanvas.getContext('2d');
@@ -53,7 +53,7 @@ function shiftScene(draw,dx,dy,w,h){
  copyCtx.clearRect(0,0,w,h);
  copyCtx.drawImage(draw.canvas,0,0,w,h);
  draw.save();
- draw.fillStyle='#000';draw.fillRect(0,0,w,h);
+ if(layer)draw.clearRect(0,0,w,h);else{draw.fillStyle='#000';draw.fillRect(0,0,w,h);}
  draw.drawImage(copyCanvas,dx,dy);
  draw.restore();
 }
@@ -61,7 +61,7 @@ function wash(draw, color, amount, w,h){
  if(amount<=0)return;
  draw.save();draw.globalAlpha=Math.min(1,amount);draw.fillStyle=color;draw.fillRect(0,0,w,h);draw.restore();
 }
-function begin(draw,clip,enabled,t,w,h,tracks){
+function begin(draw,clip,enabled,t,w,h,tracks,layer=false){
  const transition=active(clip,enabled);
  if(!transition || t<clip.start-eps||t>=clip.start+transition.duration)return null;
  const k=transition.kind,p=Math.max(0,Math.min(1,(t-clip.start)/transition.duration));
@@ -70,7 +70,7 @@ function begin(draw,clip,enabled,t,w,h,tracks){
  if(spatial(k)){
   if(lowerVisual(clip,transition,enabled,tracks))return null;
   const push=k.startsWith('push'),[dx,dy]=directions[k.slice(push?4:5)];
-  if(push)shiftScene(draw,Math.round(-dx*w*p),Math.round(-dy*h*p),w,h);
+  if(push)shiftScene(draw,Math.round(-dx*w*p),Math.round(-dy*h*p),w,h,layer);
   return {offsetX:Math.round(dx*w*(1-p)),offsetY:Math.round(dy*h*(1-p))};
  }
  if(k.startsWith('wipe')){

@@ -19,16 +19,20 @@ def can_animate(clip, asset, fps):
             and not any(clip.get(k) for k in ('speedCurve','frameInterpolation','reverseVideo','multicamGroup','stabilization','transition')))
 
 
-def filters(effect, *, fps=0, start=0):
-
-    strength=effect["noiseReduction"]/100
+def texture(effect, *, fps=0, start=0):
+    """FFmpeg expression of the brightness offset of a pixel, or "0"."""
     amplitude=effect["grainAmount"]*24/100
     seed=effect["grainSeed"]
     # Products fit exact signed 32-bit integers for app dimensions; modulo
     # avoids platform-dependent sin()-based noise across WebGL and FFmpeg.
     phase=f"+307*max(0,floor((T-{start:.12f})*{fps}+0.5))" if fps and animated(effect) else ""
     t=f"mod(73*X+137*Y+93*{seed}{phase},4093)"
-    noise=f"((mod(({t})*(({t})+17),4093)/4092*2-1)*{amplitude:.6f})" if amplitude else "0"
+    return f"((mod(({t})*(({t})+17),4093)/4092*2-1)*{amplitude:.6f})" if amplitude else "0"
+
+
+def filters(effect, *, fps=0, start=0):
+    strength=effect["noiseReduction"]/100
+    noise=texture(effect,fps=fps,start=start)
     positions=[("max(X-1,0)","Y"),("min(X+1,W-1)","Y"),("X","max(Y-1,0)"),("X","min(Y+1,H-1)")]
     delta=[]
     for x,y in positions:

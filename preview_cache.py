@@ -149,7 +149,7 @@ class Run:
             raise ValueError(NO_FONT)
         stage=SimpleNamespace(graph=[],add_input=lambda values:0,tag='previewprobe',width=project['width'],height=project['height'],
             canvas=(project['width'],project['height']),fps=self.fps,start=0,duration=duration,frames=round(duration*self.fps),
-            kind='program',clip=None,temp=temp,localpath=self.app.localpath,transparent=False)
+            kind='program',clip=None,temp=temp,localpath=self.app.localpath,transparent=False,region=None)
         plain=features.finish_video(project,'previewprobe',stage)=='previewprobe' and not stage.graph
         self.picture_tail=not plain
         self.sound_tail=bool(features.finish_audio(project))

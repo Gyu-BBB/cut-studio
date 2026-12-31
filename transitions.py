@@ -103,8 +103,12 @@ def has_lower_visual(clip, transition, enabled, track_order):
                and c['start']<end-_EPS and c['start']+c['duration']>start+_EPS for c in enabled)
 
 
-def wrap_spatial_transition(visual, index, clip, transition, x, y):
-    """Move only the two isolated-scene layers. Do not use on a visible lower layer."""
+def wrap_spatial_transition(visual, index, clip, transition, x, y, layer=False):
+    """Move only the two isolated-scene layers. Do not use on a visible lower layer.
+
+    ``layer`` keeps the uncovered area transparent, for a scene on its own track layer."""
+    blank='colorchannelmixer=aa=0' if layer else 'drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill'
+    straight=':alpha=straight' if layer else ''
     start=clip['start']
     dur=transition['duration']
     end=start+dur
@@ -124,14 +128,14 @@ def wrap_spatial_transition(visual, index, clip, transition, x, y):
         sy=shift('y',ny,-1,u)
         pieces.extend([
             f'[{visual}]split=2[trpushbg{index}][trpushold{index}]',
-            f'[trpushbg{index}]drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill[trblank{index}]',
-            f"[trblank{index}][trpushold{index}]overlay=x='{sx}':y='{sy}':eof_action=pass:repeatlast=0:format=auto[{backdrop}]",
+            f'[trpushbg{index}]{blank}[trblank{index}]',
+            f"[trblank{index}][trpushold{index}]overlay=x='{sx}':y='{sy}':eof_action=pass:repeatlast=0:format=auto{straight}[{backdrop}]",
         ])
     sx=shift('x',nx,1,f'1-{u}')
     sy=shift('y',ny,1,f'1-{u}')
     stop=start+clip['duration']
     output=f'v{index}'
-    pieces.append(f"[{backdrop}][clip{index}]overlay=x='({x})+{sx}':y='({y})+{sy}':enable='gte(t,{start:.6f})*lt(t,{stop:.6f})':eof_action=pass:repeatlast=0:format=auto[{output}]")
+    pieces.append(f"[{backdrop}][clip{index}]overlay=x='({x})+{sx}':y='({y})+{sy}':enable='gte(t,{start:.6f})*lt(t,{stop:.6f})':eof_action=pass:repeatlast=0:format=auto{straight}[{output}]")
     return pieces,output
 
 
@@ -160,7 +164,9 @@ def motion_match_supported(clip,old,assets,w,h):
     return not old.get('transition')
 
 
-def wrap_motion_match(visual,overlay_line,index,transition,start):
+def wrap_motion_match(visual,overlay_line,index,transition,start,layer=False):
+    # A track layer keeps its alpha plane; the programme picture is opaque.
+    planes,keep=('gbrap',":a='alpha(X,Y)'") if layer else ('gbrp','')
     n=index; d=transition['duration']
     window=f'gte(t,{start-1e-8:.12f})*lt(t,{start+d-1e-8:.12f})'
     def warp(src,new,period):
@@ -170,7 +176,7 @@ def wrap_motion_match(visual,overlay_line,index,transition,start):
         dy=f'round({transition["dy"]:.8f}*H*{period(p)})'
         x=f'clip(X-({dx}),0,W-1)';y=f'clip(Y-({dy}),0,H-1)'
         channels=':'.join(f"{c}='{c}({x},{y})'" for c in 'rgb')
-        return f"[{src}]format=gbrp,geq={channels}:interpolation=nearest:enable='{window}'[{new}]"
+        return f"[{src}]format={planes},geq={channels}{keep}:interpolation=nearest:enable='{window}'[{new}]"
     norm=overlay_line.replace(f'[{visual}]',f'[mmin{n}]',1)
     blend=f'clip((T-{start:.12f})/{d:.12f},0,1)'
     return [f'[{visual}]split=2[mmin{n}][mmold{n}]',norm,

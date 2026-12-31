@@ -139,7 +139,8 @@
     function unlink(item) {
       if (!item) return;
       if (item.tap) {item.tap.port.onmessage=null;try{item.tap.disconnect();}catch{}}
-      try{item.gain.disconnect();}catch{}
+      window.CutStudioAudioFX?.release(item);
+      try{item.input.disconnect();item.gain.disconnect();}catch{}
     }
     function attach(item, channels) {
       if (!ready || !item || !channels || item.tap) return;
@@ -169,8 +170,8 @@
       for (const g of graph.values())unlink(g);
       graph.clear();unlink(master);sink?.disconnect();
       context=ctx;failed=false;ready=false;master=null;sink=null;
-      master={gain:bus(ctx)};
-      master.gain.connect(ctx.destination);
+      master={input:bus(ctx),gain:bus(ctx)};
+      master.input.connect(master.gain);master.gain.connect(ctx.destination);
       if (!ctx.audioWorklet || typeof AudioWorkletNode!=='function') {failed=true;return;}
       sink=ctx.createGain();sink.gain.value=0;sink.connect(ctx.destination);
       ctx.audioWorklet.addModule('/audio-meter.js').then(()=>{
@@ -235,15 +236,15 @@
     }
     function trackInput(ctx,id) {
       init(ctx);
-      if (!master || !rows.has(id)) return master?.gain || ctx.destination;
+      if (!master || !rows.has(id)) return master?.input || ctx.destination;
       if (!graph.has(id)) {
-        const amp=amps.get(id)??1, item={gain:bus(ctx),target:amp};
-        item.gain.gain.value=amp;item.gain.connect(master.gain);graph.set(id,item);
+        const amp=amps.get(id)??1, item={input:bus(ctx),gain:bus(ctx),target:amp};
+        item.input.connect(item.gain);item.gain.gain.value=amp;item.gain.connect(master.input);graph.set(id,item);
         if (ready) {
           try{attach(item,rows.get(id).channels);}catch{/* monitor remains audible */}
         }
       }
-      return graph.get(id).gain;
+      return graph.get(id).input;
     }
     reset.addEventListener('click',resetValue);
     window.addEventListener('cutstudio:language',language);
@@ -254,6 +255,8 @@
       syncTracks,
       start(ctx) {running=true;init(ctx);resetValue();paintState();},
       stop() {if(running){running=false;resetValue();paintState();}},
+      // Insert points in front of the gain of each track and of the mix, for effects on a whole bus.
+      buses:()=>new Map([...graph,...(master?[[null,master]]:[])]),
       reset:resetValue
     });
   }

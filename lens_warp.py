@@ -8,7 +8,8 @@ INTERCHANGE="렌즈 효과는 교환 형식으로 보존할 수 없어요. MP4 �
 def active(effect):
     return effect.get("type")==TYPE and effect.get("enabled") is not False and bool(effect.get("lensAmount",15))
 
-def filter_chain(effect):
+def coordinates(effect):
+    """FFmpeg expressions of the source column, the source row and the test for a point outside."""
     # Use pixel centers and corner-normalized radial distance. The allowed
     # negative coefficient keeps the radial mapping monotone (1+3*k >= .1).
     k=effect["lensAmount"]/100
@@ -16,6 +17,9 @@ def filter_chain(effect):
     mult=f"(1+({k:.4f})*{q})"
     x=f"floor(W/2+(X+.5-W/2)*{mult})"
     y=f"floor(H/2+(Y+.5-H/2)*{mult})"
-    outside=f"gt(max(abs(({x})+.5-W/2)*2/W,abs(({y})+.5-H/2)*2/H),1)"
+    return x,y,f"gt(max(abs(({x})+.5-W/2)*2/W,abs(({y})+.5-H/2)*2/H),1)"
+
+def filter_chain(effect):
+    x,y,outside=coordinates(effect)
     channels=":".join(f"{c}='if({outside},0,{fn}({x},{y}))'" for c,fn in [('r','r'),('g','g'),('b','b'),('a','alpha')])
     return ['format=gbrap',f'geq={channels}:interpolation=nearest','format=rgba']

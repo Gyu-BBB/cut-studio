@@ -2,10 +2,10 @@
 (()=>{
 'use strict';
 const FPS=[24,25,30,50,60],MAX=1800,LIMIT=180;
-const ROOT=new Set(['version','id','name','width','height','fps','assets','tracks','clips','markers','exportRange','mediaBin','projectMetadata','projectNotes']);
+const ROOT=new Set(['version','id','name','width','height','fps','assets','tracks','clips','markers','exportRange','mediaBin','projectMetadata','projectNotes','binEffects','masterEffects']);
 // Fields of the feature modules do not take part in this edit.
 const rootKeys=p=>p&&typeof p==='object'&&!Array.isArray(p)&&Object.keys(p).every(k=>ROOT.has(k)||globalThis.CutStudioFeatures?.rootFields.has(k)===true);
-const TRACK=new Set(['id','name','type','muted','locked','syncRipple','audioGainDb','audioSolo','editOff','insertTarget']);
+const TRACK=new Set(['id','name','type','muted','locked','syncRipple','audioGainDb','audioSolo','editOff','insertTarget','trackEffects']);
 const CLIP=new Set(['id','trackId','kind','assetId','start','duration','sourceIn','x','y','scale','opacity','rotation','volume','brightness','contrast','saturation','cropLeft','cropRight','cropTop','cropBottom','maskShape','maskX','maskY','maskWidth','maskHeight','maskFeather','maskInvert','fadeIn','fadeOut','audioFadeIn','audioFadeOut','endX','endY','text','fontSize','fontFamily','textAlign','lineSpacing','color']);
 const timed=c=>c.kind==='video'||c.kind==='audio';
 const err=error=>({error});

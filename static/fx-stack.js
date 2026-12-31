@@ -2,7 +2,7 @@
 window.CutStudioFx=(()=>{
   'use strict';
   const K={search:['효과 검색','Search effects'],searchHint:['한글·영문·별칭으로 검색','Search Korean, English, or aliases'],
-    favoritesOnly:['즐겨찾기만','Favorites only'],favorite:['즐겨찾기에 추가','Add to favorites'],unfavorite:['즐겨찾기에서 제거','Remove from favorites'],
+    reset:['기본값으로','Reset to defaults'],byDefault:['기본값','default'],favoritesOnly:['즐겨찾기만','Favorites only'],favorite:['즐겨찾기에 추가','Add to favorites'],unfavorite:['즐겨찾기에서 제거','Remove from favorites'],
     empty:['일치하는 효과가 없어요.','No matching effects.'],results:['검색 결과','Results'],
     storageWarning:['즐겨찾기를 이 세션에만 저장했어요.','Favorites saved for this session only.'],
     title:['효과 스택','Effect stack'],add:['효과 추가','Add effect'],gaussianBlur:['가우시안 블러','Gaussian Blur'],posterize:['포스터화','Posterize'],sharpen:['선명하게 (언샵 마스크)','Sharpen (unsharp mask)'],
@@ -147,22 +147,22 @@ window.CutStudioFx=(()=>{
     return c.kind==='image'&&(c.sourceIn??0)===0&&typeof a.name==='string'&&/\.png$/i.test(a.name)&&
       [undefined,'rgb24','rgba'].includes(color.pix_fmt);
   };
-  function render(root,c,update,projectRate=null,asset=null,workingColor=null){
+  function render(root,c,update,projectRate=null,asset=null,workingColor=null,ids='fx'){
     if(!root)return;
-    root.querySelector('#fx-stack')?.remove();
+    root.querySelector('#'+ids+'-stack')?.remove();
     if(!c||!['video','image'].includes(c.kind))return;
-    const choices=c.effects||[], panel=el('section');panel.className='ceiSection';panel.id='fx-stack';
+    const choices=c.effects||[], panel=el('section');panel.className='ceiSection';panel.id=ids+'-stack';
     panel.append(el('h3',tr('title')));
     const browser=el('div');browser.className='fx-browser';
-    const searchLabel=el('label',tr('search'));searchLabel.htmlFor='fx-search';
-    const search=el('input');search.id='fx-search';search.type='search';search.maxLength=96;search.placeholder=tr('searchHint');search.autocomplete='off';
+    const searchLabel=el('label',tr('search'));searchLabel.htmlFor=ids+'-search';
+    const search=el('input');search.id=ids+'-search';search.type='search';search.maxLength=96;search.placeholder=tr('searchHint');search.autocomplete='off';
     const filterLabel=el('label',tr('favoritesOnly'));
-    const filter=el('input');filter.id='fx-favorites-only';filter.type='checkbox';filterLabel.prepend(filter);
+    const filter=el('input');filter.id=ids+'-favorites-only';filter.type='checkbox';filterLabel.prepend(filter);
     const line=el('div');line.className='ceiActions';
-    const pick=el('select');pick.id='fx-type';pick.setAttribute('aria-label',tr('add'));
-    const star=el('button');star.type='button';star.id='fx-favorite';
-    const push=el('button',tr('add'));push.type='button';push.id='fx-add';
-    const status=el('p');status.className='ceiHint';status.id='fx-search-status';status.setAttribute('role','status');
+    const pick=el('select');pick.id=ids+'-type';pick.setAttribute('aria-label',tr('add'));
+    const star=el('button');star.type='button';star.id=ids+'-favorite';
+    const push=el('button',tr('add'));push.type='button';push.id=ids+'-add';
+    const status=el('p');status.className='ceiHint';status.id=ids+'-search-status';status.setAttribute('role','status');
     let sessionOnly=false;
     const syncButtons=()=>{
       const visible=Object.hasOwn(options,pick.value),fav=favoriteTypes.has(pick.value);
@@ -272,7 +272,7 @@ window.CutStudioFx=(()=>{
           input.addEventListener('change',()=>change({[k]:input.value}));
         }else{
           const precision=k==='exposure'?10:1;
-          input.min=lo;input.max=hi;input.step=1/precision;input.value=f[k]??fallback;
+          input.min=lo;input.max=hi;input.step=1/precision;input.value=f[k]??fallback;input.title=`${lo}~${hi} · ${tr('byDefault')} ${fallback}`;
           input.addEventListener('change',()=>{if(Number.isFinite(input.valueAsNumber))change({[k]:Math.max(lo,Math.min(hi,Math.round(input.valueAsNumber*precision)/precision))});});
         }
         field.append(input);row.append(field);
@@ -285,7 +285,9 @@ window.CutStudioFx=(()=>{
           update(c.id,{effects:next});
         });buttons.append(b);
       }
-      row.append(buttons);panel.append(row);
+      const reset=el('button',tr('reset'));reset.type='button';reset.dataset.fxAction='reset';
+      reset.addEventListener('click',()=>update(c.id,{effects:choices.map((x,j)=>i===j?{...create(f.type),enabled:x.enabled!==false}:x)}));
+      buttons.append(reset);row.append(buttons);panel.append(row);
     }
     root.append(panel);
   }
@@ -299,7 +301,7 @@ window.CutStudioFx=(()=>{
       if(kind==='select')for(const [value,ko,label] of p.choices){const o=el('option',en?label:ko);o.value=value;input.append(o);}
       else input.type=kind==='toggle'?'checkbox':kind;
       if(kind==='toggle')input.checked=f[key];else input.value=f[key];
-      if(kind==='number'){input.className='fx-field';input.min=p.min;input.max=p.max;input.step=p.step??1;}
+      if(kind==='number'){input.className='fx-field';input.min=p.min;input.max=p.max;input.step=p.step??1;input.title=`${p.min}~${p.max}${p.unit?' '+p.unit:''} · ${tr('byDefault')} ${p.value}`;}
       input.addEventListener('change',()=>{
         const value=kind==='toggle'?input.checked:kind==='number'?input.valueAsNumber:input.value;
         if(kind==='number'&&!Number.isFinite(value)){input.value=f[key];return;}
@@ -327,11 +329,12 @@ window.CutStudioFx=(()=>{
     gl.useProgram(prog);U=Object.fromEntries(['op','offs','levels','threshold','keyRgb','keySettings','blurCenter','sdrGrade','curveMid','wheelX','wheelY','mosaicBounds','mosaicGrid','glowBase','glowStep','glowRadius'].map(k=>[k,gl.getUniformLocation(prog,k)]));
     src=makeTex();targets=[makeTex(),makeTex()];gl.uniform1i(U.glowBase,1);framebuffer=gl.createFramebuffer();
   }
-  function applyNative(media,aw,ah,scale,effects,focusScale=scale,clipFrame=0,limit=1280){
+  function applyNative(media,aw,ah,scale,effects,focusScale=scale,clipFrame=0,{limit=null,full=false}={}){
     if(failed||!effects.some(effective))return media;
     try{
       if(!gl)init();
-      const cap=Math.min(limit,effects.some(f=>effective(f)&&sampled(f))?1024:1280);
+      // `full` asks for exactly this size; otherwise the limit can only lower the usual preview size.
+      const cap=full?limit:Math.min(limit??1280,effects.some(f=>effective(f)&&sampled(f))?1024:1280);
       const ratio=Math.min(1,cap/Math.max(aw,ah)), W=Math.max(1,Math.round(aw*ratio)),H=Math.max(1,Math.round(ah*ratio));
       const newGlow=!glowScratch&&effects.some(f=>effective(f)&&glow(f));
       if(newGlow)glowScratch=[makeTex(),makeTex()];
@@ -437,12 +440,12 @@ window.CutStudioFx=(()=>{
   // input object itself tells the compositor that the stack could not be previewed.
   function apply(media,aw,ah,scale,effects,focusScale=scale,clipFrame=0,context={}){
     if(!extra||!effects.some(f=>extra.has(f.type)&&extra.effective(f)))
-      return applyNative(media,aw,ah,scale,effects.filter(f=>!extra?.has(f.type)),focusScale,clipFrame,context.limit);
+      return applyNative(media,aw,ah,scale,effects.filter(f=>!extra?.has(f.type)),focusScale,clipFrame,context);
     let current=media,run=[];
     const flush=()=>{
       const rows=run;run=[];
       if(!rows.some(effective))return true;
-      const next=applyNative(current,aw,ah,scale,rows,focusScale,clipFrame,context.limit);
+      const next=applyNative(current,aw,ah,scale,rows,focusScale,clipFrame,context);
       if(next===current)return false;
       handoff??=document.createElement('canvas');handoff.width=next.width;handoff.height=next.height;
       handoff.getContext('2d').drawImage(next,0,0);current=handoff;return true;

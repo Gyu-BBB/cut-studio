@@ -78,8 +78,10 @@ def selected(plan,track_id):
     return replace(plan,stems=rows)
 
 
-def append_mix(graph,plan,clip_labels,master_labels=(),master_trim=''):
-    """Exact per-track float outputs, no normalization or master limiter."""
+def append_mix(graph,plan,clip_labels,master_labels=(),master_trim='',master_fx=''):
+    """Exact per-track float outputs, no normalization or master limiter.
+
+    ``master_fx`` holds the filters of the programme mix, each followed by a comma."""
     zeros=len(plan.stems)+int(plan.master_reference)
     if zeros>1:
         graph.append(f'[0:a]asplit={zeros}'+''.join(f'[stemzero{i}]' for i in range(len(plan.stems)))
@@ -94,7 +96,7 @@ def append_mix(graph,plan,clip_labels,master_labels=(),master_trim=''):
     if plan.master_reference:
         inputs=['masterzero',*master_labels]
         graph.append(''.join(f'[{x}]' for x in inputs)+
-                     f'amix=inputs={len(inputs)}:duration=first:normalize=0,alimiter=limit=.97:latency=1{master_trim}[masterout]')
+                     f'amix=inputs={len(inputs)}:duration=first:normalize=0,{master_fx}alimiter=limit=.97:latency=1{master_trim}[masterout]')
 
 
 def pack(ffprobe,temp,target,plan,progress,probe):

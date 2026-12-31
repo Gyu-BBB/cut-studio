@@ -1,8 +1,8 @@
 /* Explicit project-registration cleanup; never delete media files. */
 (()=>{
 'use strict';
-const ROOT=new Set('version id name width height fps tracks assets clips markers exportRange mediaBin projectMetadata projectNotes'.split(' '));
-const TRACK=new Set('id name type muted locked syncRipple audioGainDb audioSolo editOff insertTarget'.split(' '));
+const ROOT=new Set('version id name width height fps tracks assets clips markers exportRange mediaBin projectMetadata projectNotes binEffects masterEffects'.split(' '));
+const TRACK=new Set('id name type muted locked syncRipple audioGainDb audioSolo editOff insertTarget trackEffects'.split(' '));
 const CLIP=new Set('id trackId kind assetId start duration sourceIn x y scale opacity rotation volume brightness cropLeft cropRight cropTop cropBottom maskShape maskX maskY maskWidth maskHeight maskFeather maskInvert contrast saturation fadeIn fadeOut audioFadeIn audioFadeOut endX endY text fontSize fontFamily textAlign lineSpacing color audioDetached audioFromVideo avOriginId avPeerId'.split(' '));
 const ASSET=new Set('id name type duration width height hasAudio url previewUrl proxyUrl sourceMetadata sourceTechnical sourceColor'.split(' '));
 const err=error=>({error});
@@ -20,7 +20,7 @@ function scan(p){
        Object.hasOwn(a,'previewUrl')&&a.previewUrl!=='/preview/'+a.id||Object.hasOwn(a,'proxyUrl')&&a.proxyUrl!=='/proxy/'+a.id)return err('scope');
     assets.set(a.id,a);
   }
-  for(const t of p.tracks){if(!known(t,TRACK)||!id(t.id)||tracks.has(t.id)||!['visual','audio'].includes(t.type)||!Object.values(t).every(scalar))return err('scope');tracks.set(t.id,t);}
+  for(const t of p.tracks){if(!known(t,TRACK)||!id(t.id)||tracks.has(t.id)||!['visual','audio'].includes(t.type)||!Object.entries(t).every(([k,v])=>k==='trackEffects'||scalar(v)))return err('scope');tracks.set(t.id,t);}
   for(const c of p.clips){
     if(!known(c,CLIP)||!Object.values(c).every(scalar)||!id(c.id)||clips.has(c.id)||!tracks.has(c.trackId))return err('scope');
     clips.add(c.id);
