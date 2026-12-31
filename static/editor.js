@@ -4690,6 +4690,17 @@
   });
   window.CutStudioPSDExportLayers?.mount({notify,getFrameLayers,getMatteRequest:()=>{
     stop();return {project,frame:Math.min(frameCount(playhead),frameCount(anim())-1)};
+  },getVectorRequest:()=>{
+    if(dirty||saving||importing||exporting||drag||project.version!==1)return null;
+    stop();
+    const graph=project,id=project.id,rev=revision,gen=projectGeneration;
+    const index=Math.min(frameCount(playhead),frameCount(anim())-1);
+    if(index<0)return null;
+    const body=JSON.stringify({project,frame:index});
+    const isCurrent=()=>project===graph&&project.id===id&&revision===rev&&projectGeneration===gen&&
+      !dirty&&!saving&&!importing&&!exporting&&!drag&&!playing&&
+      Math.min(frameCount(playhead),frameCount(anim())-1)===index&&JSON.stringify({project,frame:index})===body;
+    return {body,isCurrent};
   }});
   {
     const viewer=document.querySelector('.viewer-panel .panel-head');
