@@ -12,7 +12,7 @@ from rec709_export import NEUTRAL, CLIP_KEYS
 from multicam_timecode import contiguous_frames
 from native_aac_clock import contiguous as contiguous_audio
 
-PROJECT_KEYS={'version','id','name','width','height','fps','tracks','assets','clips','markers','exportRange','mediaBin'}
+PROJECT_KEYS={'version','id','name','width','height','fps','tracks','assets','clips','markers','exportRange','mediaBin','binMetadata','binSubclips'}
 
 def candidate(project):
     if set(project)-PROJECT_KEYS or project['fps']!=30 or not 3<=len(project['clips'])<=60:

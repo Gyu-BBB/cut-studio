@@ -116,7 +116,7 @@ def request_project(data):
     _need(type(data) is dict and data.keys()=={'project','frame','includeHidden'}
           and data['includeHidden'] is True and type(data['frame']) is int and 0<=data['frame']<=MAX_FRAME)
     p=data['project']
-    _need(type(p) is dict and p.keys()<=PROJECT_FIELDS and type(p.get('version')) is int and p['version']==1
+    _need(type(p) is dict and p.keys()-{'binMetadata','binSubclips'}<=PROJECT_FIELDS and type(p.get('version')) is int and p['version']==1
           and type(p.get('width')) is int and type(p.get('height')) is int and (p['width'],p['height'])==(W,H)
           and type(p.get('fps')) is int and p['fps'] in _FPS)
     tracks=_index(p.get('tracks'),3,3)

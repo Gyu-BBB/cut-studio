@@ -293,7 +293,7 @@ def ready(raw,validate,paired_stereo=False,*,preserve_references=False,audio_onl
 
     if type(raw) is not dict or raw.get('fps') not in FPS or type(raw['fps']) is not int:
         raise ExportError('scope')
-    fields={'id','name','version','width','height','fps','tracks','assets','clips','markers','exportRange','mediaBin','aafTimecode','aafReferenceBinding'}
+    fields={'id','name','version','width','height','fps','tracks','assets','clips','markers','exportRange','mediaBin','binMetadata','binSubclips','aafTimecode','aafReferenceBinding'}
     if set(raw)-fields or raw.get('markers') or raw.get('exportRange'):raise ExportError('unsupported')
     items=raw.get('clips')
     limits=PAIRED_MAX_CUTS if paired_stereo else MAX_CUTS

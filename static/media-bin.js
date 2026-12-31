@@ -3,26 +3,32 @@
  'use strict';
  const MAX=40, NAME_LIMIT=48;
  const labels={
-  ko:{search:'미디어 이름 검색',clear:'검색 지우기',choose:'미디어 폴더 선택',all:'모든 미디어',unfiled:'폴더 없음',manage:'폴더 정리',
+  ko:{search:'이름·태그·설명 검색',clear:'검색 지우기',choose:'미디어 폴더 선택',all:'모든 미디어',unfiled:'폴더 없음',manage:'폴더 정리',
       manageHint:'프로젝트에만 저장됩니다. 로컬 파일과 타임라인은 바뀌지 않아요.',close:'닫기',folders:'관리할 폴더',name:'폴더 이름',
       add:'폴더 만들기',rename:'이름 변경',remove:'폴더 지우기',move:'선택 미디어 이동',destination:'이동할 폴더',selectItems:'옮길 미디어',
       assetsEmpty:'옮길 미디어가 없어요.',notFound:'현재 필터에 맞는 미디어가 없어요.',
       noFolders:'만든 폴더가 없어요.',duplicate:'같은 이름의 폴더가 있어요.',emptyName:'폴더 이름을 입력하세요.',
       max:'폴더는 최대 40개까지 만들 수 있어요.',noSelect:'옮길 미디어를 선택하세요.',
       type:'미디어 종류',allTypes:'모든 종류',video:'영상',audio:'오디오',image:'이미지',
+      videoAudio:'영상 + 오디오',videoImage:'영상 + 이미지',audioImage:'오디오 + 이미지',third:'미디어 3차 정렬',noThird:'3차 정렬 없음',
+      ratingDesc:'별점 높은 순서',ratingAsc:'별점 낮은 순서',dateDesc:'최근 촬영일 순서',dateAsc:'오래된 촬영일 순서',tagAsc:'태그 이름 순서',descriptionAsc:'설명 가나다 순서',
+      chips:'적용된 필터',reset:'필터 모두 초기화',removeChip:'필터 빼기: ',folderChip:'폴더: ',typeChip:'종류: ',searchChip:'검색: ',details:'선택한 미디어 정보',tags:'태그와 열 관리',
       usage:'타임라인 직접 사용',allUsage:'사용 여부 전체',used:'타임라인에서 사용',unused:'타임라인에서 미사용',
       usageUnavailable:'현재 프로젝트의 직접 사용 여부를 확인할 수 없어 필터를 해제했어요.',
       sort:'미디어 1차 정렬',secondary:'미디어 2차 정렬',original:'프로젝트 순서',noSecondary:'2차 정렬 없음',nameAsc:'이름 오름차순',nameDesc:'이름 내림차순',durationDesc:'원본 길이 긴 순서',durationAsc:'원본 길이 짧은 순서',typeAsc:'영상 → 오디오 → 이미지',
 
       count:(shown,total)=>shown+' / '+total+'개 표시',moved:n=>n+'개 미디어를 정리했어요.',
       created:'폴더를 만들었어요.',renamed:'폴더 이름을 바꿨어요.',removed:'폴더를 지웠어요. 미디어는 그대로 남아 있어요.'},
-  en:{search:'Search media names',clear:'Clear search',choose:'Choose media folder',all:'All media',unfiled:'Unfiled',manage:'Organize folders',
+  en:{search:'Search names, tags and descriptions',clear:'Clear search',choose:'Choose media folder',all:'All media',unfiled:'Unfiled',manage:'Organize folders',
       manageHint:'Saved only in this project. Local files and timeline clips stay unchanged.',close:'Close',folders:'Folder to manage',name:'Folder name',
       add:'Create folder',rename:'Rename',remove:'Remove folder',move:'Move selected media',destination:'Destination folder',selectItems:'Media to move',
       assetsEmpty:'There is no media to move.',notFound:'No media matches the current filters.',
       noFolders:'No folders created.',duplicate:'A folder with that name already exists.',emptyName:'Enter a folder name.',
       max:'You can create up to 40 folders.',noSelect:'Select media to move.',
       type:'Media type',allTypes:'All types',video:'Video',audio:'Audio',image:'Image',
+      videoAudio:'Video + audio',videoImage:'Video + image',audioImage:'Audio + image',third:'Third media sort',noThird:'No third sort',
+      ratingDesc:'Highest rating first',ratingAsc:'Lowest rating first',dateDesc:'Newest shooting date',dateAsc:'Oldest shooting date',tagAsc:'Tag name',descriptionAsc:'Description',
+      chips:'Active filters',reset:'Reset all filters',removeChip:'Remove filter: ',folderChip:'Folder: ',typeChip:'Type: ',searchChip:'Search: ',details:'Details of selected media',tags:'Manage tags and columns',
       usage:'Direct timeline usage',allUsage:'All usage',used:'Used on timeline',unused:'Not used on timeline',
       usageUnavailable:'Direct timeline usage cannot be determined; the filter is disabled.',
       sort:'Sort media',secondary:'Secondary media sort',original:'Project order',noSecondary:'No secondary sort',nameAsc:'Name ascending',nameDesc:'Name descending',durationDesc:'Longest source duration',durationAsc:'Shortest source duration',typeAsc:'Video → Audio → Image',
@@ -53,12 +59,22 @@
  }
  // View-only projection. Direct usage is shared with the existing
  // ordinary asset-usage graph, not inferred from hidden cards or names.
- const sortKeys=['nameAsc','nameDesc','durationDesc','durationAsc','typeAsc'];
- const sortFamily=k=>k==='typeAsc'?'type':k==='nameAsc'||k==='nameDesc'?'name':k==='durationAsc'||k==='durationDesc'?'duration':null;
+ const families={nameAsc:'name',nameDesc:'name',durationDesc:'duration',durationAsc:'duration',typeAsc:'type',
+   ratingDesc:'rating',ratingAsc:'rating',dateDesc:'date',dateAsc:'date',tagAsc:'tag',descriptionAsc:'description'};
+ const sortKeys=Object.keys(families);
+ const types=['video','audio','image','video+audio','video+image','audio+image'];
+ const sortFamily=k=>Object.hasOwn(families,k)?families[k]:null;
  const allowedSecondary=(primary,secondary)=>!!sortFamily(primary)&&!!sortFamily(secondary)&&sortFamily(primary)!==sortFamily(secondary);
  const cmp=(a,b)=>a<b?-1:a>b?1:0;
+ // Folding a name is the slow part of a sort, so it happens once per asset.
+ const nameKeys=new WeakMap();
+ function nameKey(asset){
+   let known=nameKeys.get(asset);
+   if(known?.name!==asset.name)nameKeys.set(asset,known={name:asset.name,key:comparison(asset.name)});
+   return known.key;
+ }
  function sortCompare(k,a,b){
-   if(k==='nameAsc'||k==='nameDesc'){const r=cmp(comparison(a.name),comparison(b.name));return k==='nameAsc'?r:-r;}
+   if(k==='nameAsc'||k==='nameDesc'){const r=cmp(nameKey(a),nameKey(b));return k==='nameAsc'?r:-r;}
    if(k==='durationAsc'||k==='durationDesc'){
      const timed=a=>a.type!=='image'&&typeof a.duration==='number'&&Number.isFinite(a.duration)&&a.duration>0?a.duration:null;
      const x=timed(a),y=timed(b);
@@ -71,7 +87,8 @@
    }
    return 0;
  }
- function viewAssets(p,{folder='all',query='',type='all',usage='all',sort='original',secondary='original'}={},graph=null){
+ // `meta` is an optional {accepts(asset), text(asset), compare(sort,a,b)} view of the bin metadata.
+ function viewAssets(p,{folder='all',query='',type='all',usage='all',sort='original',secondary='original',third='original',meta=null}={},graph=null){
    const b=data(p),assets=p.assets;
    const available=p.version===1&&!Object.hasOwn(p,'nestedTimeline')&&!Object.hasOwn(p,'clipGroups')&&
      graph?.projectId===p.id&&graph.fps===p.fps&&graph.rows instanceof Map&&graph.rows.size===assets.length&&
@@ -81,14 +98,17 @@
    const shown=assets.filter(a=>{
      const compartment=b.assignments.get(a.id);
      return (folder==='all'||(folder==='unfiled'?!compartment:compartment===folder))
-       &&(!q||comparison(a.name).includes(q))
-       &&(type==='all'||a.type===type)
+       &&(!q||(meta?meta.text(a):nameKey(a)).includes(q))
+       &&(type==='all'||type.split('+').includes(a.type))
+       &&(!meta||meta.accepts(a))
        &&(use==='all'||(use==='used'?graph.rows.get(a.id).length>0:use==='unused'&&graph.rows.get(a.id).length===0));
    });
    if(sortFamily(sort)){
      const second=allowedSecondary(sort,secondary)?secondary:'original';
+     const last=second!=='original'&&allowedSecondary(sort,third)&&allowedSecondary(second,third)?third:'original';
+     const by=(k,a,b)=>sortCompare(k,a,b)||(meta?.compare(k,a,b)??0);
      // Stable JavaScript sort preserves the project's authored order on ties.
-     shown.sort((a,b)=>sortCompare(sort,a,b)||sortCompare(second,a,b));
+     shown.sort((a,b)=>by(sort,a,b)||by(second,a,b)||by(last,a,b));
    }
    return {assets:shown,usageAvailable:!!available};
  }
@@ -109,6 +129,10 @@
    const sortRow=el('div',bar,'media-bin-nav');
    const sortSelect=el('select',sortRow);sortSelect.id='media-bin-sort';
    const secondRow=el('div',bar,'media-bin-nav'),secondSelect=el('select',secondRow);secondSelect.id='media-bin-secondary-sort';
+   const thirdSelect=el('select',secondRow);thirdSelect.id='media-bin-third-sort';
+   const metadata=root?.CutStudioBinMetadata??null;
+   const panel=metadata?.filterPanel(bar,{changed:()=>{remember();refresh();}})??null;
+   const chips=el('div',bar,'media-bin-chips');chips.setAttribute('role','group');chips.hidden=true;
    const filterStatus=el('p',bar,'media-bin-hint');filterStatus.id='media-bin-filter-status';
    filterStatus.setAttribute('role','status');filterStatus.hidden=true;
    const count=el('output',bar,'media-bin-count');count.id='media-bin-count';count.setAttribute('aria-live','polite');
@@ -128,19 +152,35 @@
    const move=el('button',moveRow);move.id='media-bin-move';move.type='button';
    const status=el('p',content,'media-bin-message');status.setAttribute('role','status');
    let current='all', projectId=null, query='', pending=null, managedId='', destination='unfiled', checked=new Set(), message=null, messageIsError=false;
-   let typeFilter='all',usageFilter='all',sortMode='original',secondMode='original';
+   let typeFilter='all',usageFilter='all',sortMode='original',secondMode='original',thirdMode='original',chipSignature='';
+   // The filters and the sorting of each project are kept in this browser, the text search is not.
+   const STORE='cutStudioBinFilters-v1',KEEP=40;
+   function stored(){
+     try{const all=JSON.parse(localStorage.getItem(STORE));return all&&typeof all==='object'&&!Array.isArray(all)?all:{};}catch{return {};}
+   }
+   function remember(){
+     if(!metadata||!projectId)return;
+     const all=stored();delete all[projectId];
+     all[projectId]={folder:current,type:typeFilter,usage:usageFilter,sort:sortMode,second:secondMode,third:thirdMode,meta:panel.state};
+     try{localStorage.setItem(STORE,JSON.stringify(Object.fromEntries(Object.entries(all).slice(-KEEP))));}catch{}
+   }
    const setText=(n,text)=>{if(n.textContent!==text)n.textContent=text;};
    function report(key,isError=false,...args){
      message=[key,args];messageIsError=isError;
      const t=language(), str=t[key];status.textContent=typeof str==='function'?str(...args):(str??'');
      status.classList.toggle('is-error',isError);
    }
+   // Rating, date, tag and description need the metadata module.
+   const usableSorts=()=>sortKeys.filter(k=>metadata||['name','duration','type'].includes(families[k]));
    function syncSecondary(){
      const t=language();
      if(!allowedSecondary(sortMode,secondMode))secondMode='original';
-     const choices=sortKeys.filter(k=>allowedSecondary(sortMode,k)).map(k=>[k,t[k]]);
+     const choices=usableSorts().filter(k=>allowedSecondary(sortMode,k)).map(k=>[k,t[k]]);
      opts(secondSelect,[['original',t.noSecondary],...choices],secondMode);
      secondSelect.disabled=!sortFamily(sortMode);
+     if(!allowedSecondary(sortMode,thirdMode)||!allowedSecondary(secondMode,thirdMode))thirdMode='original';
+     opts(thirdSelect,[['original',t.noThird],...choices.filter(([k])=>allowedSecondary(secondMode,k))],thirdMode);
+     thirdSelect.disabled=!sortFamily(secondMode);
    }
    function localize(){
      const t=language();
@@ -148,10 +188,11 @@
      clear.title=t.clear;clear.setAttribute('aria-label',t.clear);
      choose.setAttribute('aria-label',t.choose);
      typeSelect.setAttribute('aria-label',t.type);usageSelect.setAttribute('aria-label',t.usage);
-     sortSelect.setAttribute('aria-label',t.sort);secondSelect.setAttribute('aria-label',t.secondary);
-     opts(typeSelect,[['all',t.allTypes],['video',t.video],['audio',t.audio],['image',t.image]],typeFilter);
+     sortSelect.setAttribute('aria-label',t.sort);secondSelect.setAttribute('aria-label',t.secondary);thirdSelect.setAttribute('aria-label',t.third);
+     chips.setAttribute('aria-label',t.chips);chipSignature='';
+     opts(typeSelect,[['all',t.allTypes],['video',t.video],['audio',t.audio],['image',t.image],['video+audio',t.videoAudio],['video+image',t.videoImage],['audio+image',t.audioImage]],typeFilter);
      opts(usageSelect,[['all',t.allUsage],['used',t.used],['unused',t.unused]],usageFilter);
-     opts(sortSelect,[['original',t.original],...sortKeys.map(k=>[k,t[k]])],sortMode);syncSecondary();
+     opts(sortSelect,[['original',t.original],...usableSorts().map(k=>[k,t[k]])],sortMode);syncSecondary();
      if(!filterStatus.hidden)filterStatus.textContent=t.usageUnavailable;
 
      setText(manage,t.manage);setText(heading,t.manage);
@@ -166,8 +207,18 @@
    function ensureProject(p){
      if(projectId===p.id)return;
      projectId=p.id;current='all';query='';search.value='';clear.hidden=true;
-     typeFilter=usageFilter='all';sortMode=secondMode='original';
-     typeSelect.value=usageSelect.value='all';sortSelect.value='original';syncSecondary();
+     typeFilter=usageFilter='all';sortMode=secondMode=thirdMode='original';
+     if(metadata){
+       const last=stored()[p.id]??{},sorts=['original',...sortKeys];
+       if(typeof last.folder==='string')current=last.folder;
+       if(types.includes(last.type))typeFilter=last.type;
+       if(['used','unused'].includes(last.usage))usageFilter=last.usage;
+       if(sorts.includes(last.sort))sortMode=last.sort;
+       if(sorts.includes(last.second))secondMode=last.second;
+       if(sorts.includes(last.third))thirdMode=last.third;
+       panel.restore(last.meta);
+     }
+     typeSelect.value=typeFilter;usageSelect.value=usageFilter;sortSelect.value=sortMode;syncSecondary();
      filterStatus.hidden=true;filterStatus.textContent='';
 
      checked.clear();managedId='';destination='unfiled';
@@ -181,30 +232,66 @@
      const signature=JSON.stringify(options);
      if(choose.dataset.options!==signature){opts(choose,options,current);choose.dataset.options=signature;}
      if(choose.value!==current)choose.value=current;
-     const view=viewAssets(p,{folder:current,query,type:typeFilter,usage:usageFilter,sort:sortMode,secondary:secondMode},getUsageGraph(p));
+     panel?.sync(p);
+     const view=viewAssets(p,{folder:current,query,type:typeFilter,usage:usageFilter,sort:sortMode,secondary:secondMode,third:thirdMode,meta:metaView(p)},getUsageGraph(p));
      usageSelect.disabled=!view.usageAvailable;
      if(!view.usageAvailable){
        usageFilter='all';usageSelect.value='all';
        setText(filterStatus,t.usageUnavailable);filterStatus.hidden=false;
      }else{filterStatus.hidden=true;filterStatus.textContent='';}
      setText(count,t.count(view.assets.length,p.assets.length));
+     renderChips(p);
      if(dialog.open)renderDialog();
      return view.assets;
    }
+   function metaView(p){
+     if(!metadata)return null;
+     const meta=metadata.read(p),filter=panel.state;
+     return {accepts:a=>metadata.accepts(meta,a.id,filter),text:a=>metadata.searchText(meta,a),compare:(k,a,b)=>metadata.compare(meta,k,a,b)};
+   }
+   function clearFilters(){
+     current='all';typeFilter=usageFilter='all';query='';search.value='';clear.hidden=true;
+     typeSelect.value=usageSelect.value='all';panel?.restore(null);remember();
+   }
+   // Every active condition is visible as a button that removes it.
+   function renderChips(p){
+     if(!metadata)return;
+     const t=language(),rows=[];
+     const folder=current==='unfiled'?t.unfiled:data(p).folders.find(f=>f.id===current)?.name;
+     if(current!=='all')rows.push([t.folderChip+folder,()=>{current='all';}]);
+     if(query)rows.push([t.searchChip+search.value.trim(),()=>{search.value='';query='';clear.hidden=true;}]);
+     if(typeFilter!=='all')rows.push([t.typeChip+typeFilter.split('+').map(k=>t[k]).join(' + '),()=>{typeFilter=typeSelect.value='all';}]);
+     if(usageFilter!=='all')rows.push([t[usageFilter],()=>{usageFilter=usageSelect.value='all';}]);
+     rows.push(...panel.chips(p));
+     const signature=JSON.stringify([document.documentElement.lang,rows.map(r=>r[0])]);
+     if(signature===chipSignature)return;
+     chipSignature=signature;
+     const at=[...chips.children].indexOf(document.activeElement);
+     const apply=run=>()=>{run();remember();refresh();};
+     const buttons=rows.map(([text,run,toggle])=>{
+       const b=el('button');b.type='button';b.textContent=text+(toggle?' ⇄':' ×');
+       if(!toggle)b.setAttribute('aria-label',t.removeChip+text);
+       b.addEventListener('click',apply(run));return b;
+     });
+     if(rows.length){const b=withText('button',null,t.reset,'is-reset');b.type='button';b.id='media-bin-reset';b.addEventListener('click',apply(clearFilters));buttons.push(b);}
+     chips.replaceChildren(...buttons);chips.hidden=!rows.length;
+     if(at>=0)(buttons[Math.min(at,buttons.length-1)]??search).focus({preventScroll:true});
+   }
    function schedule(){
      if(pending!==null)return;
-     pending=requestAnimationFrame(()=>{pending=null;refresh();});
+     pending=requestAnimationFrame(()=>{pending=null;remember();refresh();});
    }
    search.addEventListener('input',()=>{query=comparison(search.value);clear.hidden=!search.value;schedule();});
    clear.addEventListener('click',()=>{search.value='';query='';clear.hidden=true;search.focus();schedule();});
-   choose.addEventListener('change',()=>{current=choose.value;refresh();});
-   typeSelect.addEventListener('change',()=>{typeFilter=typeSelect.value;refresh();});
-   usageSelect.addEventListener('change',()=>{if(!usageSelect.disabled){usageFilter=usageSelect.value;refresh();}});
-   sortSelect.addEventListener('change',()=>{sortMode=sortKeys.includes(sortSelect.value)?sortSelect.value:'original';sortSelect.value=sortMode;syncSecondary();refresh();});
+   choose.addEventListener('change',()=>{current=choose.value;remember();refresh();});
+   typeSelect.addEventListener('change',()=>{typeFilter=typeSelect.value;remember();refresh();});
+   usageSelect.addEventListener('change',()=>{if(!usageSelect.disabled){usageFilter=usageSelect.value;remember();refresh();}});
+   sortSelect.addEventListener('change',()=>{sortMode=sortKeys.includes(sortSelect.value)?sortSelect.value:'original';sortSelect.value=sortMode;syncSecondary();remember();refresh();});
    secondSelect.addEventListener('change',()=>{
      secondMode=allowedSecondary(sortMode,secondSelect.value)?secondSelect.value:'original';
-     secondSelect.value=secondMode;refresh();
+     secondSelect.value=secondMode;syncSecondary();remember();refresh();
    });
+   thirdSelect.addEventListener('change',()=>{thirdMode=thirdSelect.value;syncSecondary();remember();refresh();});
 
    const commitBin=b=>commit({folders:b.folders,assignments:Object.fromEntries(b.assignments)});
    const safeName=(b,except)=>{
@@ -295,8 +382,17 @@
    });
    window.addEventListener('cutstudio:language',localize);
    localize();
-   return {
+   return mounted={
      visible,notFound:()=>language().notFound,
+     // Shows one asset even when the current folder or a filter hides it.
+     reveal(id){
+       const p=getProject();if(!p.assets.some(a=>a.id===id))return false;
+       if(!visible(p).some(a=>a.id===id)){clearFilters();refresh();}
+       return true;
+     },
+     setFolder(id){current=id;remember();refresh();},
+     sortBy(key){sortMode=sortKeys.includes(key)?key:'original';sortSelect.value=sortMode;syncSecondary();remember();refresh();},
+     get sort(){return sortMode;},
      currentFolder:()=>current==='all'||current==='unfiled'?null:current,
      assignImported(p,folder,assets){
        const b=data(p);
@@ -306,7 +402,8 @@
      }
    };
  }
- const api={mount,viewAssets};
+ let mounted=null;
+ const api={mount,viewAssets,get current(){return mounted;}};
  if(typeof module==='object'&&module.exports)module.exports=api;
  if(root)root.CutStudioMediaBin=api;
 })(typeof window==='object'?window:null);

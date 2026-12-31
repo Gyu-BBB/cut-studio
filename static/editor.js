@@ -1375,13 +1375,14 @@
   }
   void recoverProxyBatch();
   function renderAssets(){
-    const root=$('asset-list');if(!root)return;root.replaceChildren();
+    const root=$('asset-list');if(!root)return;
+    const list=window.CutStudioBinList?.main(root);if(!list)root.replaceChildren();
     renderSubclips();
     const shown=visibleAssets(),usage=assetUsage.build();assetUsage.refresh(usage);refreshProxyBatch();
     if(!shown.length){
-      root.append(el('p','asset-empty',project.assets.length?mediaBin.notFound():tr('아직 미디어가 없어요. 파일을 가져오거나 이곳에 드롭하세요.')));return;
+      list?.show([]);root.append(el('p','asset-empty',project.assets.length?mediaBin.notFound():tr('아직 미디어가 없어요. 파일을 가져오거나 이곳에 드롭하세요.')));return;
     }
-    for(const a of shown){
+    const assetCard=a=>{
       const card=el('div','asset-card');card.dataset.assetId=a.id;card.draggable=true;
       card.addEventListener('dragstart',ev=>{ev.dataTransfer.setData('application/x-cut-asset',a.id);ev.dataTransfer.effectAllowed='copy';});
       card.addEventListener('dblclick',ev=>{if(!ev.target.closest('button,input')) openSource(a.id);});
@@ -1414,9 +1415,11 @@
           card.append(pick);
         }
       }
-      card.append(assetUsage.button(a,usage));root.append(card);
+      card.append(assetUsage.button(a,usage));
       features.emit('assetCard',{card,asset:a,thumb,info});
-    }
+      return card;
+    };
+    if(list)list.show(shown,assetCard);else root.append(...shown.map(assetCard));
     features.emit('assets',{root,shown});
   }
   let sourceSession=null;
@@ -1881,7 +1884,8 @@
     sourceSession={asset,node,projectId:project.id,projectRef:project,revision,targetId:target?.id,at:frameCount(playhead)};
     $('source-exact').hidden=$('source-target-label').hidden=$('source-edit-target').hidden=$('source-insert').hidden=$('source-overwrite').hidden=$('three-point-edit').hidden=!timed;
     $('three-point-edit').open=false;
-    $('source-save-subclip').hidden=!subclipSupported(asset)||![1,3].includes(project.version)||!subclipOrdinary(project);
+    // Ordinary projects save ranges with bin-subclips.js; only the verified format 3 keeps its own list.
+    $('source-save-subclip').hidden=!subclipSupported(asset)||project.version!==3||!subclipOrdinary(project);
     $('source-save-subclip').textContent=subclipText('서브클립 저장','Save subclip');
     $('source-add').hidden=false;
     $('three-target').replaceChildren();

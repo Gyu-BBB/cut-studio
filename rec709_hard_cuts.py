@@ -16,7 +16,7 @@ DIMS = (1280, 720)
 
 # Reject project rendering controls conservatively, even when a supplied field is neutral.
 ALLOWED = {'version', 'id', 'name', 'width', 'height', 'fps', 'tracks', 'assets', 'clips',
-           'markers', 'exportRange', 'edlExchange', 'mediaBin'}
+           'markers', 'exportRange', 'edlExchange', 'mediaBin', 'binMetadata', 'binSubclips'}
 
 
 def choose(d, request, route, read_asset):

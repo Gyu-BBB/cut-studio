@@ -9,6 +9,8 @@ const err=error=>({error});
 const object=v=>v&&typeof v==='object'&&!Array.isArray(v);
 const known=(v,k)=>object(v)&&Object.keys(v).every(x=>k.has(x));
 const id=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(v);
+// Tags and saved subclips of the bin do not block the cleanup, and media with a saved subclip stays.
+for(const key of ['binMetadata','binSubclips'])ROOT.add(key);
 const scalar=v=>v===null||['string','boolean'].includes(typeof v)||typeof v==='number'&&Number.isFinite(v);
 function scan(p){
   if(!known(p,ROOT)||p.version!==1||!id(p.id)||!Array.isArray(p.assets)||p.assets.length>500||!Array.isArray(p.clips)||p.clips.length>180||!Array.isArray(p.tracks)||p.tracks.length<1||p.tracks.length>16)return err('scope');
@@ -25,6 +27,7 @@ function scan(p){
     if(c.kind==='text'){if(Object.hasOwn(c,'assetId')||['avPeerId','avOriginId','audioDetached','audioFromVideo'].some(k=>Object.hasOwn(c,k)))return err('scope');}
     else{if(!['image','video','audio'].includes(c.kind)||!assets.has(c.assetId))return err('scope');used.add(c.assetId);}
   }
+  if(Array.isArray(p.binSubclips))for(const row of p.binSubclips)if(assets.has(row?.assetId))used.add(row.assetId);
   // Bin assignments are the only removed secondary references. Preserve
   // every folder and all other assignments; no dangling/unknown entries.
   let bin=null;

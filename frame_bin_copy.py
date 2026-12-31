@@ -172,7 +172,7 @@ OPTIONAL_ASSET={'sourceColor','sourceMetadata','mcpApprovedImageImport'}
 
 
 def scope(graph):
-    need(type(graph) is dict and set(graph)<=GRAPH and
+    need(type(graph) is dict and set(graph)-{'binMetadata','binSubclips'}<=GRAPH and
          type(graph.get('version')) is int and graph['version']==1 and
          (graph.get('width'),graph.get('height'))==(1280,720) and
          type(graph.get('fps')) is int and graph['fps'] in (24,25,30,50,60))
