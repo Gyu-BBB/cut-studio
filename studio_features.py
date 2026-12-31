@@ -31,7 +31,7 @@ MODULES=(
     'preview_cache','cache_manager','render_manifest','output_profiles',
     'media_thumbnails','scene_detect','media_transcode','media_generators',
     'stream_mapping','audio_recording','speech_captions','clip_library',
-    'kdenlive_project',
+    'kdenlive_project','audio_scrub',
 )
 
 

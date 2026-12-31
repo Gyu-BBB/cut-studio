@@ -21,8 +21,9 @@
       };
     if(!stage||!canvas||!overlay||!controls.safe||!controls.thirds||!groups.safe||!groups.thirds)return null;
     const active={safe:false,thirds:false};
+    let extra=false;
     const refresh=()=>{
-      const visible=active.safe||active.thirds;
+      const visible=active.safe||active.thirds||extra;
       let g=null;
       if(visible)g=geometry(stage.getBoundingClientRect(),canvas.getBoundingClientRect(),stage.clientLeft,stage.clientTop,stage.scrollLeft,stage.scrollTop);
       overlay.toggleAttribute('hidden',!g);
@@ -54,8 +55,9 @@
     win.addEventListener('resize',refresh);
     stage.addEventListener('scroll',refresh);
     win.addEventListener('cutstudio:language',label);
-    return Object.freeze({refresh});
+    // Other view-only layers of this overlay (grid, custom lines) keep it visible as well.
+    return Object.freeze({refresh,active:()=>({...active}),setExtra(on){extra=on===true;refresh();}});
   }
   if(typeof module==='object'&&module.exports){module.exports=Object.freeze({geometry,mount});return;}
-  mount(document,window);
+  window.CutStudioMonitorGuides=mount(document,window);
 })();

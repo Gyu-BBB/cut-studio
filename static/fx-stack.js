@@ -327,11 +327,11 @@ window.CutStudioFx=(()=>{
     gl.useProgram(prog);U=Object.fromEntries(['op','offs','levels','threshold','keyRgb','keySettings','blurCenter','sdrGrade','curveMid','wheelX','wheelY','mosaicBounds','mosaicGrid','glowBase','glowStep','glowRadius'].map(k=>[k,gl.getUniformLocation(prog,k)]));
     src=makeTex();targets=[makeTex(),makeTex()];gl.uniform1i(U.glowBase,1);framebuffer=gl.createFramebuffer();
   }
-  function applyNative(media,aw,ah,scale,effects,focusScale=scale,clipFrame=0){
+  function applyNative(media,aw,ah,scale,effects,focusScale=scale,clipFrame=0,limit=1280){
     if(failed||!effects.some(effective))return media;
     try{
       if(!gl)init();
-      const cap=effects.some(f=>effective(f)&&sampled(f))?1024:1280;
+      const cap=Math.min(limit,effects.some(f=>effective(f)&&sampled(f))?1024:1280);
       const ratio=Math.min(1,cap/Math.max(aw,ah)), W=Math.max(1,Math.round(aw*ratio)),H=Math.max(1,Math.round(ah*ratio));
       const newGlow=!glowScratch&&effects.some(f=>effective(f)&&glow(f));
       if(newGlow)glowScratch=[makeTex(),makeTex()];
@@ -437,12 +437,12 @@ window.CutStudioFx=(()=>{
   // input object itself tells the compositor that the stack could not be previewed.
   function apply(media,aw,ah,scale,effects,focusScale=scale,clipFrame=0,context={}){
     if(!extra||!effects.some(f=>extra.has(f.type)&&extra.effective(f)))
-      return applyNative(media,aw,ah,scale,effects.filter(f=>!extra?.has(f.type)),focusScale,clipFrame);
+      return applyNative(media,aw,ah,scale,effects.filter(f=>!extra?.has(f.type)),focusScale,clipFrame,context.limit);
     let current=media,run=[];
     const flush=()=>{
       const rows=run;run=[];
       if(!rows.some(effective))return true;
-      const next=applyNative(current,aw,ah,scale,rows,focusScale,clipFrame);
+      const next=applyNative(current,aw,ah,scale,rows,focusScale,clipFrame,context.limit);
       if(next===current)return false;
       handoff??=document.createElement('canvas');handoff.width=next.width;handoff.height=next.height;
       handoff.getContext('2d').drawImage(next,0,0);current=handoff;return true;
@@ -452,7 +452,7 @@ window.CutStudioFx=(()=>{
       if(!extra.effective(f))continue;
       if(!flush())return media;
       let next=null;
-      try{next=extra.apply(current,f,{sourceWidth:aw,sourceHeight:ah,scale,frame:clipFrame,fps:context.fps,clip:context.clip});}catch(error){console.error('[effect]',f.type,error);}
+      try{next=extra.apply(current,f,{sourceWidth:aw,sourceHeight:ah,scale,frame:clipFrame,fps:context.fps,clip:context.clip,limit:context.limit});}catch(error){console.error('[effect]',f.type,error);}
       if(!next)return media;
       current=next;
     }

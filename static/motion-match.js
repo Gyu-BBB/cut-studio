@@ -32,7 +32,7 @@ function render(draw,media,state,w,h){
  for(const plane of [oldPlane,newPlane]){
   if(plane.width!==w)plane.width=w;if(plane.height!==h)plane.height=h;
  }
- oldPlane.getContext('2d').drawImage(draw.canvas,0,0);
+ oldPlane.getContext('2d').drawImage(draw.canvas,0,0,w,h);
  newPlane.getContext('2d').drawImage(media,0,0,w,h);
  const {p,dx,dy}=state;
  draw.save();

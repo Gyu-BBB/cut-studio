@@ -2537,8 +2537,10 @@
   function renderAll(){
     if(curveAudition&&curveAuditionKey(project.clips.find(c=>c.id===curveAudition.clip))!==curveAudition.key)clearCurveAudition();
     audioMeter?.syncTracks(project.tracks);
-    if(preview.width!==project.width)preview.width=project.width;
-    if(preview.height!==project.height)preview.height=project.height;
+    // A feature may draw the live monitor on a smaller canvas; exports never read this size.
+    const view=features.filter('previewSize',{width:project.width,height:project.height},project);
+    if(preview.width!==view.width)preview.width=view.width;
+    if(preview.height!==view.height)preview.height=view.height;
     $('viewer-stage')?.style.setProperty('--video-aspect',project.width+' / '+project.height);
     updateTitle();renderAssets();renderTimeline();renderInspector();renderLayerGroups();undoControls();syncAndDraw(true);
     features.emit('render',{project});
@@ -2635,9 +2637,13 @@
     draw.save();
     if(snap?.trackId||snap?.transparent)draw.clearRect(0,0,viewCanvas.width,viewCanvas.height);
     else{draw.fillStyle='#000';draw.fillRect(0,0,viewCanvas.width,viewCanvas.height);}
+    // Clip geometry always uses project pixels; only the live monitor may be a reduced canvas.
+    const sceneW=snap?viewCanvas.width:project.width,sceneH=snap?viewCanvas.height:project.height,reduction=viewCanvas.width/sceneW;
+    const effectLimit=reduction<1?Math.min(1280,Math.max(viewCanvas.width,viewCanvas.height)):1280;
+    draw.save();if(reduction!==1)draw.scale(reduction,viewCanvas.height/sceneH);
     const crossfades=snap?null:window.CutStudioAudioCrossfade?.intervals(trScene);
     for(const c of view){
-      const a=sourceOf(c), w=viewCanvas.width,h=viewCanvas.height;
+      const a=sourceOf(c), w=sceneW,h=sceneH;
       const fraction=limit((t-c.start)/c.duration,0,1);
       const viz=window.CutStudioTransformKeys?.sample(c.transformKeys,fraction)||{};
       const motion=window.CutStudioMotion?.sample(c.motionKeys,fraction);
@@ -2730,7 +2736,7 @@
         const graded=c.lutId?window.CutStudioLut?.apply(c.lutId,adjusted,aw,ah,()=>syncAndDraw(true))??adjusted:adjusted;
         const ownEffects=features.filter('clipEffects',c.effects,c,{snap,time:t,fraction});
         const filters=viz.softFocus>0?[...(ownEffects??[]),{type:'keyedSoftFocus',enabled:true,mix:viz.softFocus}]:ownEffects;
-        let colored=filters?.length?(window.CutStudioFx?.apply(graded,aw,ah,size,filters,Math.min(w/aw,h/ah)*(c.transformKeys?.scale?1:c.scale),Math.max(0,Math.round((t-c.start)*project.fps)),{fps:project.fps,clip:c})??graded):graded;
+        let colored=filters?.length?(window.CutStudioFx?.apply(graded,aw,ah,size,filters,Math.min(w/aw,h/ah)*(c.transformKeys?.scale?1:c.scale),Math.max(0,Math.round((t-c.start)*project.fps)),{fps:project.fps,clip:c,limit:effectLimit})??graded):graded;
         if(snap&&(c.lutId&&graded===adjusted||filters?.some(f=>window.CutStudioFx?.effective(f)??f.enabled!==false)&&colored===graded))snap.incomplete=true;
         if(colored===graded&&ownEffects?.some(f=>f.type==='privacyMosaic'&&f.enabled!==false)){
           // Never draw the unfiltered source if this privacy effect fell back.
@@ -2755,7 +2761,7 @@
         if(shadow?.enabled&&shadow.opacity>0){
           const rgb=shadow.color.slice(1).match(/../g).map(v=>Number.parseInt(v,16));
           draw.shadowColor='rgba('+rgb.join(',')+','+(shadow.opacity/100)+')';
-          draw.shadowBlur=0;draw.shadowOffsetX=shadow.x;draw.shadowOffsetY=shadow.y;
+          draw.shadowBlur=0;draw.shadowOffsetX=shadow.x*reduction;draw.shadowOffsetY=shadow.y*reduction;
         }
         const outline=c.kind==='image'&&c.layerOutline;
         const gloss=c.kind==='image'&&c.layerGloss;
@@ -2832,7 +2838,8 @@
       draw.restore();
       window.CutStudioTransitions?.end(draw,transitionState,w,h);
     }
-    features.emit('composited',{draw,canvas:viewCanvas,time:t,snap});
+    draw.restore();
+    features.emit('composited',{draw,canvas:viewCanvas,time:t,snap,scale:reduction});
     if(snap){draw.restore();return;}
     window.CutStudioHardwareDiagnostics?.observe(diagnostics);
     // A paused element can still retain its decoder, buffers and audio graph.
@@ -4495,9 +4502,9 @@
       if(id&&(!clip?.brushDocument||clipLocked(clip)))return;
       if(!id&&!project.tracks.some(t=>t.type==='visual'&&t.role!=='caption'&&!t.locked)){notify('같은 종류의 편집 가능한 트랙을 먼저 만드세요.',true);return;}
       stop();openedProject=project.id;openedTime=playhead;editId=id;
-      const max=1920, factor=Math.min(1,max/Math.max(preview.width,preview.height));
+      const max=1920, factor=Math.min(1,max/Math.max(project.width,project.height));
       const doc=clip?.brushDocument;
-      ink.width=bg.width=doc?.width??Math.round(preview.width*factor);ink.height=bg.height=doc?.height??Math.round(preview.height*factor);
+      ink.width=bg.width=doc?.width??Math.round(project.width*factor);ink.height=bg.height=doc?.height??Math.round(project.height*factor);
       if(!doc)under.drawImage(preview,0,0,bg.width,bg.height);
       $('paint-sheet').classList.toggle('is-stroke-edit',!!doc);
       $('paint-sheet').style.setProperty('--paint-aspect',ink.width+'/'+ink.height);
@@ -4533,7 +4540,7 @@
         if(bytes>abr.MAX_NATIVE_TIP_BYTES){status.textContent=message('이 레이어의 비트맵 브러시 저장 한도에 도달했어요.','This layer reached its bitmap brush storage limit.');return;}
         tip.bitmap=bitmapTip.bitmap;
       }
-      current={erase:eraser.checked,width:Number(limit(Number(size.value)*(bitmapTip?1:ink.width/preview.width),.5,180).toFixed(3)),color:color.value,points:[coord],tip};
+      current={erase:eraser.checked,width:Number(limit(Number(size.value)*(bitmapTip?1:ink.width/project.width),.5,180).toFixed(3)),color:color.value,points:[coord],tip};
       pointer=e.pointerId;pointCount++;strokes.push(current);ink.setPointerCapture(pointer);tipState=tipped.start(current,coord);strokeList();
     });
     ink.addEventListener('pointermove',e=>{
@@ -4639,7 +4646,7 @@
     }
   });
   const psdLayerContext=()=>({id:project.id,projectRef:project,projectVersion:project.version,hasClipGroups:Object.hasOwn(project,'clipGroups'),projectRevision:revision,projectGeneration,width:project.width,height:project.height,fps:project.fps,tracks:project.tracks.length,clips:project.clips.length,assets:project.assets.length,hasAdjustment:!!(project.trackAdjustment||project.trackColorAdjustment),stillWorkingColor:project.stillWorkingColor,hasPsdRaster:project.tracks.some(t=>t.psdRaster),hasNestedPsd:project.tracks.some(t=>Array.isArray(t.psdRaster?.folderPath)),hasOrdinaryExactPsd:project.tracks.some(t=>t.psdRaster?.ordinaryExact===true),hasPositionedMask:project.tracks.some(t=>t.psdRaster?.positionedMaskDefault!==undefined)});
-  window.CutStudioPSD?.mount({api,notify,getCanvas:()=>preview,getContext:psdLayerContext,addAssets:assets=>{
+  window.CutStudioPSD?.mount({api,notify,getCanvas:()=>features.filter('fullCanvas',preview),getContext:psdLayerContext,addAssets:assets=>{
     if(project.assets.length+assets.length>500||assets.some(a=>!a||a.type!=='image'||project.assets.some(b=>b.id===a.id)))return false;
     mutate(()=>project.assets.push(...assets));return true;
   }});
@@ -5048,7 +5055,7 @@
     trackLocked,clipLocked,groupOf,groups,groupNotice,peerOf,baseClip,normaliseClip,createProject,snapshot,remember,restore,
     notify,alertError,api,json,mutate,mutateGrouped,select,setTime,stop,startTransport,togglePlayback,undo,redo,
     save,loadProject,openSaved,safeToChange,flushDraft,addTrack,addText,addAsset,updateClip,removeClip,duplicateClip,splitClip,editClips,ripplePlan,
-    openSource,upload,exportProject,renderQueue,rangeOk,renderAll,renderTimeline,renderInspector,renderAssets,refreshMarkers,
+    openSource,upload,getFrameLayers,exportProject,renderQueue,rangeOk,renderAll,renderTimeline,renderInspector,renderAssets,refreshMarkers,
     redraw:()=>syncAndDraw(true),composite:(ctx,time,media,options={})=>{const snap={ctx,time,media,...options};syncAndDraw(true,snap);return !snap.incomplete;},
     releaseAll,cleanupMedia,sourceMedia,mediaTime,previewSource,cutAt,snapTo,desiredExtent,titleFonts:()=>availableTitleFonts
   }));

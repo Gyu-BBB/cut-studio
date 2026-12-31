@@ -1,0 +1,12 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {fileName,sameBytes}=require('../static/frame-capture.js');
+assert.equal(fileName('여름 여행','00:01:12:05',2165),'여름 여행 00-01-12-05 f2165.png');
+assert.equal(fileName('a/b\\c:"d"\n<e>|?*','00:00:00',0),'a b c d e 00-00-00 f0.png');
+assert.equal(fileName('  ','00:00:01',30),'program 00-00-01 f30.png');
+assert.equal(fileName(undefined,'00:00:01',30),'program 00-00-01 f30.png');
+assert.equal(fileName('😀'.repeat(80),'00:00:00',1),'😀'.repeat(60)+' 00-00-00 f1.png');
+assert.ok(sameBytes(new Uint8Array([1,2]),new Uint8Array([1,2])));
+assert.ok(!sameBytes(new Uint8Array([1,2]),new Uint8Array([1,3])));
+assert.ok(!sameBytes(new Uint8Array([1,2]),new Uint8Array([1,2,3])));
+console.log('PASS frame capture: file names and stored-byte comparison');

@@ -51,7 +51,7 @@ function shiftScene(draw,dx,dy,w,h){
  if(copyCanvas.width!==w)copyCanvas.width=w;
  if(copyCanvas.height!==h)copyCanvas.height=h;
  copyCtx.clearRect(0,0,w,h);
- copyCtx.drawImage(draw.canvas,0,0);
+ copyCtx.drawImage(draw.canvas,0,0,w,h);
  draw.save();
  draw.fillStyle='#000';draw.fillRect(0,0,w,h);
  draw.drawImage(copyCanvas,dx,dy);
