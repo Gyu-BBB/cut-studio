@@ -8,7 +8,7 @@
   const uid = () => crypto.randomUUID();
   const limit = (n, a, b) => Math.min(b, Math.max(a, n));
   const clone = obj => JSON.parse(JSON.stringify(obj));
-  const HEADER = 136; const UPPER_TIME = 1800;
+  const HEADER = 176; const UPPER_TIME = 1800;
   const defaultTracks = () => [{id:'a1',name:tr('오디오')+' 1',type:'audio',muted:false},{id:'v1',name:tr('영상')+' 1',type:'visual',muted:false},{id:'v2',name:tr('그래픽')+' 1',type:'visual',muted:false}];
   const createProject = (name=tr('새 프로젝트'), width=1920, height=1080, fps=30) => ({version:1,id:uid(),name,width,height,fps,assets:[],tracks:defaultTracks(),clips:[]});
   const baseClip = () => ({x:.5,y:.5,endX:null,endY:null,scale:1,rotation:0,opacity:1,brightness:0,volume:1,start:0,duration:5,sourceIn:0});
@@ -102,9 +102,11 @@
   const sourceOf = c => project.assets.find(a=>a.id===c.assetId);
   const matchTrack = (t,k) => t && (t.type==='audio')===(k==='audio');
   function defaultFor(k){
-    return project.tracks.find(t=>t.id===activeTrack&&!t.locked&&matchTrack(t,k))
+    const automatic=project.tracks.find(t=>t.id===activeTrack&&!t.locked&&matchTrack(t,k))
       ?? project.tracks.find(t=>!t.locked&&matchTrack(t,k));
+    return features.filter('insertTarget',automatic,k);
   }
+  const insertProblem=k=>features.filter('insertProblem','영상·이미지와 오디오는 각각 맞는 트랙에 놓으세요.',k);
   const trackLocked=id=>project.tracks.some(t=>t.id===id&&t.locked);
   const groups=window.CutStudioClipGroups;
   // A member opened for single editing counts as an ordinary clip until the selection changes.
@@ -1028,7 +1030,8 @@
   function addAsset(id, time=playhead, t=null, range=null) {
     const a=project.assets.find(x=>x.id===id);if(!a)return;
     t=t??defaultFor(a.type);
-    if(t?.locked){notify('잠긴 트랙의 클립은 편집할 수 없어요.',true);return;}
+    if(!t){notify(insertProblem(a.type),true);return;}
+    if(t.locked){notify('잠긴 트랙의 클립은 편집할 수 없어요.',true);return;}
     if(!matchTrack(t,a.type)){notify('영상·이미지와 오디오는 각각 맞는 트랙에 놓으세요.',true);return;}
     mutate(()=>{
       const c=normaliseClip({...baseClip(),id:uid(),trackId:t.id,assetId:id,kind:a.type,start:time,sourceIn:range?.start??0,duration:range?.duration??(a.type==='image'?4:a.duration)});
@@ -1880,7 +1883,7 @@
         node.src=asset.previewUrl;
       }else err.textContent=tr('이 소스는 브라우저에서 미리 볼 수 없어요.');
     });
-    const target=project.tracks.find(t=>t.id===activeTrack), timed=sourceIsTimed(asset);
+    const target=features.filter('insertTarget',project.tracks.find(t=>t.id===activeTrack),asset.type,'source'), timed=sourceIsTimed(asset);
     sourceSession={asset,node,projectId:project.id,projectRef:project,revision,targetId:target?.id,at:frameCount(playhead)};
     $('source-exact').hidden=$('source-target-label').hidden=$('source-edit-target').hidden=$('source-insert').hidden=$('source-overwrite').hidden=$('three-point-edit').hidden=!timed;
     $('three-point-edit').open=false;
@@ -1900,6 +1903,7 @@
     watchSourceDf(sourceSession);
     $('source-screen').replaceChildren(node);
     dialog.showModal();
+    features.emit('source',{session:sourceSession});
   }
   button('source-close',()=>$('source-overlay')?.close());
   $('source-overlay')?.addEventListener('close',()=>{
@@ -1926,7 +1930,7 @@
       range={start,duration:end-start};
     }
     if(!defaultFor(asset.type)){
-      notify('영상·이미지와 오디오는 각각 맞는 트랙에 놓으세요.',true);return;
+      $('source-error').textContent=tr(insertProblem(asset.type));return;
     }
     const time=playhead; $('source-overlay').close(); addAsset(asset.id,time,null,range);
   });
@@ -1988,6 +1992,9 @@
         return fail('시작점과 끝점 사이에 한 프레임 이상의 구간을 선택하세요.');
     }
     const length=out-src;
+    const claimed=features.filter('sourceEdit',null,{mode,targetId,asset,at,src,length});
+    if(claimed?.error)return fail(claimed.error);
+    if(claimed){$('source-overlay').close();claimed.run();return;}
     const plan=window.CutStudioRangeEdit?.plan({
       clips:project.clips,targetId,mode,start:at,length,fps:project.fps,maxFrame:UPPER_TIME*project.fps,newId:uid
     });

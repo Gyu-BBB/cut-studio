@@ -31,7 +31,7 @@ def plan(raw):
     form=obj['profile'];dar_num,dar_den=m.profile_aspect(form,w,h,fps)
     need(type(p.get('markers',[]))is list and not p.get('markers') and type(p.get('exportRange',{}))is dict and not p.get('exportRange'))
     tracks=p['tracks'];need(type(tracks)is list and len(tracks)==1)
-    t=tracks[0];need(type(t)is dict and not t.keys()-{'id','name','type','muted','locked','syncRipple','audioGainDb','audioSolo'} and t.get('type')=='visual')
+    t=tracks[0];need(type(t)is dict and not t.keys()-{'id','name','type','muted','locked','syncRipple','audioGainDb','audioSolo','editOff','insertTarget'} and t.get('type')=='visual')
     ident=t.get('id');need(type(ident)is str and m.ASSET.fullmatch(ident))
     need(all(same_default(t.get(k,v),v) for k,v in {'muted':False,'locked':False,'syncRipple':False,'audioGainDb':0,'audioSolo':False}.items()))
     clips=p['clips'];need(type(clips)is list and 1<=len(clips)<=m.MAX_CUTS)

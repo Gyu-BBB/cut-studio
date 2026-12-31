@@ -23,7 +23,7 @@ ALIAS=Path('/Cut-Studio-Relink/source.wav')
 MAX_WAV=128*1024
 CLIP_KEYS={'id','trackId','kind','start','duration','sourceIn'}
 T_FIELDS={'text','fontFamily','fontSize','color','textAlign','lineSpacing'}
-TRACK_KEYS={'id','name','type','muted','locked','syncRipple','audioGainDb','audioSolo'}
+TRACK_KEYS={'id','name','type','muted','locked','syncRipple','audioGainDb','audioSolo','editOff','insertTarget'}
 
 
 def _frames(clip):

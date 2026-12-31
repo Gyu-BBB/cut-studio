@@ -176,7 +176,7 @@
       tracks.set(t.id,t);
     }
     const protectedIds=protectedTracks(project,tracks);if(!protectedIds)return [];
-    return project.tracks.filter(t=>!protectedIds.has(t.id)&&!t.role&&!t.psdRaster&&!t.locked&&
+    return project.tracks.filter(t=>!protectedIds.has(t.id)&&!t.role&&!t.psdRaster&&!t.locked&&!t.editOff&&
       t.type===(kind==='audio'?'audio':'visual')).map(t=>({id:t.id,name:t.name}));
   }
   const api=Object.freeze({plan,threePoint,splitGeometry,sourceTargets});

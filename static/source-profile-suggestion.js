@@ -10,7 +10,7 @@
       &&(!('exportRange' in p)||p.exportRange&&typeof p.exportRange==='object'&&!Array.isArray(p.exportRange)&&!Object.keys(p.exportRange).length)
       &&Array.isArray(p.tracks)&&p.tracks.length>0&&p.tracks.length<=16
       &&p.tracks.every(t=>t&&typeof t.id==='string'&&['visual','audio'].includes(t.type)&&!t.locked
-        &&Object.keys(t).every(k=>['id','name','type','muted','locked','syncRipple'].includes(k)))
+        &&Object.keys(t).every(k=>['id','name','type','muted','locked','syncRipple','editOff','insertTarget'].includes(k)))
       &&Array.isArray(p.assets)&&p.assets.length===1&&p.assets[0]?.id===aid&&p.assets[0].type==='video'
       &&p.assets[0].hasAudio===false;
   }

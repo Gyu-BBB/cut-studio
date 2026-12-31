@@ -16,7 +16,7 @@ MAX_REQUEST = 4096
 ROOT = {'version','id','name','width','height','fps','tracks','assets','clips','markers','exportRange'}
 OPTIONAL = {'projectNotes','projectMetadata'}
 TRACK_REQUIRED = {'id','name','type'}
-TRACK_OPTIONAL = {'muted','locked','syncRipple','audioGainDb','audioSolo'}
+TRACK_OPTIONAL = {'muted','locked','syncRipple','audioGainDb','audioSolo','editOff','insertTarget'}
 # Conservative fixed profile; not a new general native schema validator.
 PROFILES = {(720,720),(1280,720),(720,1280),(1920,1080),(1080,1920)}
 ID = re.compile(r'[A-Za-z0-9_-]{1,64}\Z')
@@ -65,7 +65,7 @@ def scope(p):
     for t in tracks:
         need(type(t) is dict and TRACK_REQUIRED<=set(t)<=TRACK_REQUIRED|TRACK_OPTIONAL and ident(t['id']) and t['id'] not in reserved
              and name(t['name']) and type(t['type']) is str and t['type'] in ('visual','audio'),'NOTE_COMMAND_SCOPE')
-        need(all(type(t[k]) is bool for k in ('muted','locked','syncRipple','audioSolo') if k in t),'NOTE_COMMAND_SCOPE')
+        need(all(type(t[k]) is bool for k in ('muted','locked','syncRipple','audioSolo','editOff','insertTarget') if k in t),'NOTE_COMMAND_SCOPE')
         if 'audioGainDb' in t:
             need(type(t['audioGainDb']) in (int,float) and math.isfinite(t['audioGainDb']) and t['audioGainDb']==0,'NOTE_COMMAND_SCOPE')
         reserved.add(t['id'])

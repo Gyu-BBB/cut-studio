@@ -163,7 +163,7 @@ def publish(files):
 
 # Refuse all optional clip/track fields, not merely known current effects.
 GRAPH={'version','id','name','width','height','fps','tracks','assets','clips','markers','exportRange','mediaBin'}
-TRACK={'id','name','type','locked','muted','syncRipple'}
+TRACK={'id','name','type','locked','muted','syncRipple','editOff','insertTarget'}
 CLIP={'id','trackId','kind','assetId','start','duration','sourceIn','x','y','scale','opacity','rotation',
       'volume','brightness','cropLeft','cropRight','cropTop','cropBottom','maskShape','maskFeather','maskInvert',
       'maskX','maskY','maskWidth','maskHeight','contrast','saturation','fadeIn','fadeOut','audioFadeIn','audioFadeOut','endX','endY'}

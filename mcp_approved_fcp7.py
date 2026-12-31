@@ -59,7 +59,7 @@ def _projection(p, aid, source_frames):
         or len(p['tracks'])!=1 or len(p['assets'])!=1 or p['assets'][0].get('id')!=aid):
         raise ReadFault('FCP7_SCOPE')
     track=p['tracks'][0]
-    if (track.keys()-{'id','name','type','muted','locked','syncRipple','audioGainDb','audioSolo'}
+    if (track.keys()-{'id','name','type','muted','locked','syncRipple','audioGainDb','audioSolo','editOff','insertTarget'}
         or any(track.get(k) for k in ('muted','locked','syncRipple','audioGainDb','audioSolo'))):
         raise ReadFault('FCP7_SCOPE')
     entries=[];previous=0

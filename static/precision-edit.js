@@ -11,7 +11,15 @@
    ||c.audioFX?.dehum?.enabled===true||c.audioFX?.deesser?.enabled===true||c.audioFX?.noiseReduction?.enabled===true
    ||c.audioFX?.compressor?.enabled===true
    ||c.audioFX?.eq?.enabled===true&&c.audioFX.eq.bands?.some(b=>b.gain);
- function plan({clips,tracks,assets,clipId,mode,delta,fps,maxFrame}){
+ // The other half of a linked video and audio pair. Both halves show the same source range,
+ // so they are trimmed together. Returns null when they do not match any more.
+ function partnerOf(clip,clips,fps){
+   const mate=clips.find(c=>c.id===clip.avPeerId);
+   return mate?.avPeerId===clip.id&&timed(clip)&&timed(mate)&&mate.kind!==clip.kind&&mate.assetId===clip.assetId
+     &&['start','duration','sourceIn'].every(k=>nearest(mate[k],fps)===nearest(clip[k],fps))?mate:null;
+ }
+ // `grouped` holds the IDs of all clips in clip groups, which keep their shape.
+ function plan({clips,tracks,assets,clipId,mode,delta,fps,maxFrame,grouped=[]}){
    const error=reason=>({error:reason});
    if(!MODES.has(mode)||!Number.isSafeInteger(fps)||fps<=0||!Number.isSafeInteger(maxFrame)||maxFrame<=0
       ||!Number.isSafeInteger(delta)||Math.abs(delta)>maxFrame)return error('integer');
@@ -35,10 +43,14 @@
    if(group.some(row=>!allowed(row.c)))return error('kind');
    const ids=new Set(group.map(row=>row.c.id));
    if(group.some(row=>row.c.speedCurve||row.c.reverseVideo||row.c.freezeAt!=null||(row.c.ratePercent??100)!==100))return error('effects');
-   if(group.some(row=>row.c.avPeerId))return error('link');
+   const partners=new Map(group.filter(row=>row.c.avPeerId).map(row=>[row,partnerOf(row.c,clips,fps)])),mates=[...partners.values()];
+   if(mates.includes(null))return error('link');
+   if(mates.some(mate=>tracks.find(t=>t.id===mate.trackId)?.locked))return error('linkLocked');
+   for(const mate of mates)ids.add(mate.id);
+   if(grouped.some(id=>ids.has(id)))return error('group');
    if(clips.some(c=>['transition','audioCrossfade'].some(k=>c[k]&&(ids.has(c.id)||ids.has(c[k].fromId)))))
      return error('transition');
-   if(group.some(row=>dynamic(row.c)))return error('effects');
+   if([...group.map(row=>row.c),...mates].some(dynamic))return error('effects');
    const lower=group[0].start, upper=group.at(-1).end;
    if(geometries.some(row=>!ids.has(row.c.id)&&row.start<upper&&row.end>lower))return error('overlap');
    const after=new Map(group.map(row=>[row,{start:row.start,length:row.length,source:row.source}]));
@@ -62,9 +74,15 @@
        if(!Number.isSafeInteger(available)||available<1||!Number.isSafeInteger(source)||source<0||source+length>available)
          return error('source');
      }
-     changes.push({id:row.c.id,kind:row.c.kind,before:{start:row.start,length:row.length,source:row.source},
-       after:{start,length,source},patch:{start:start/fps,duration:length/fps,sourceIn:source/fps}});
+     const change={before:{start:row.start,length:row.length,source:row.source},after:{start,length,source},
+       patch:{start:start/fps,duration:length/fps,sourceIn:source/fps}},mate=partners.get(row);
+     changes.push({id:row.c.id,kind:row.c.kind,...change});
+     if(mate)changes.push({id:mate.id,kind:mate.kind,linked:true,...change});
    }
+   const changed=new Map(changes.map(change=>[change.id,change.after]));
+   const span=c=>changed.get(c.id)??{start:nearest(c.start,fps),length:nearest(c.duration,fps)};
+   const overlaps=(a,b)=>a.start<b.start+b.length&&b.start<a.start+a.length;
+   if(mates.some(mate=>clips.some(c=>c.id!==mate.id&&c.trackId===mate.trackId&&overlaps(span(c),span(mate)))))return error('linkOverlap');
    return {changes};
  }
 
@@ -81,7 +99,11 @@
      selection:'선택 클립이 바뀌었어요. 도구를 다시 열어 주세요.',locked:'잠긴 트랙은 편집하지 않습니다.',
      kind:'이 클립이나 트랙 유형에서는 지원하지 않습니다.',timed:'슬립은 길이가 있는 영상·오디오만 지원합니다.',
      adjacent:'같은 트랙에 바로 맞닿는 이웃 클립이 필요합니다. 빈칸이나 겹침은 허용하지 않습니다.',
-     link:'연결된 영상·오디오는 함께 트림할 수 없어 편집하지 않습니다.',
+     linked:'링크된 클립도 함께',
+     link:'링크된 영상과 오디오의 위치나 길이가 서로 달라서 편집하지 않아요. 링크를 풀거나 다시 링크한 뒤에 사용하세요.',
+     linkLocked:'함께 바꿔야 하는 링크된 클립의 트랙이 잠겨 있어요.',
+     linkOverlap:'링크된 클립을 함께 바꾸면 그 트랙의 다른 클립과 겹쳐서 편집하지 않아요.',
+     group:'그룹에 든 클립은 그룹을 해제한 뒤에 편집하세요.',
      transition:'전환 또는 오디오 크로스페이드가 연결된 클립은 편집하지 않습니다.',
      effects:'페이드·키프레임 또는 시점에 따라 달라지는 효과가 있는 클립은 편집하지 않습니다.',
      overlap:'같은 트랙에 겹친 다른 클립이 있어 편집하지 않습니다.',
@@ -98,7 +120,11 @@
      selection:'The selected clip changed. Reopen this tool.',locked:'Locked tracks cannot be edited.',
      kind:'This clip or track type is not supported.',timed:'Slip requires a timed video or audio clip.',
      adjacent:'An adjacent clip at a shared boundary on the same track is required. Gaps and overlaps are not supported.',
-     link:'Linked video and audio cannot be trimmed with this tool.',
+     linked:'linked, changed together',
+     link:'The linked video and audio no longer match. Unlink them or link them again first.',
+     linkLocked:'The track of the linked clip, which has to change as well, is locked.',
+     linkOverlap:'The linked clip would overlap another clip on its track.',
+     group:'Ungroup the clip before you use this tool.',
      transition:'A transition or audio crossfade is connected to this clip.',
      effects:'Clips with fades, keyframes, or time-dependent effects cannot be edited with this tool.',
      overlap:'Another clip overlaps on the same track.',
@@ -142,7 +168,7 @@
      const p=getProject(),id=getSelection();
      if(!session||p.id!==session.project||id!==session.clip)return {p,result:{error:'selection'}};
      return {p,result:plan({clips:p.clips,tracks:p.tracks,assets:p.assets,clipId:id,mode:mode.value,delta:offset.valueAsNumber,
-       fps:p.fps,maxFrame:maxTime*p.fps})};
+       fps:p.fps,maxFrame:maxTime*p.fps,grouped:(p.clipGroups??[]).flatMap(g=>g.members.map(m=>m.clipId))})};
    };
    function refresh(){
      if(!dialog.open)return;
@@ -159,7 +185,7 @@
      for(const change of result.changes){
        const clip=p.clips.find(c=>c.id===change.id);
        const part=node('section',preview);part.dataset.clipId=change.id;
-       node('strong',part,clip?label(clip):change.id);
+       node('strong',part,(clip?label(clip):change.id)+(change.linked?' · '+t.linked:''));
        node('div',part,t.sequence+' · '+t.before+' '+whole(change.before)+' → '+t.after+' '+whole(change.after));
        if(['audio','video'].includes(change.kind))
          node('div',part,t.source+' · '+t.before+' '+source(change.before)+' → '+t.after+' '+source(change.after));

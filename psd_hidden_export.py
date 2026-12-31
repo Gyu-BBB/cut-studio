@@ -36,7 +36,7 @@ COMPOSITE_BYTES=W*H*4
 # defaults populated by server.validate() when reopening an ordinary save.
 PROJECT_FIELDS={'version','id','name','width','height','fps','tracks','assets','clips',
                 'markers','exportRange','mediaBin'}
-TRACK_FIELDS={'id','name','type','muted','locked','syncRipple'}
+TRACK_FIELDS={'id','name','type','muted','locked','syncRipple','editOff','insertTarget'}
 REQUIRED_CLIP={'id','assetId','trackId','kind','start','duration'}
 GEOMETRY={'x','y','scale','opacity'}
 NEUTRAL={

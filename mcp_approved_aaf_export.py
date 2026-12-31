@@ -16,7 +16,7 @@ from mcp_range_plan_store import _ordinary,_signature,_source_metadata,_technica
 from mcp_read_store import ProjectStore,READ_FLAGS,REVISION,SUFFIX,ReadFault,_id
 
 PROJECT_KEYS={'id','name','version','width','height','fps','tracks','assets','clips','markers','exportRange'}
-TRACK_KEYS={'id','name','type','muted','locked','syncRipple','audioSolo','audioGainDb'}
+TRACK_KEYS={'id','name','type','muted','locked','syncRipple','audioSolo','audioGainDb','editOff','insertTarget'}
 
 def projection(p,vid,aid):
     if (p.keys()-PROJECT_KEYS or p.get('markers') or p.get('exportRange')

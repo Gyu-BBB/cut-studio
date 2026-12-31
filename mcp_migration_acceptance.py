@@ -50,7 +50,7 @@ def _native(raw,form):
     if form=='fcpxml':
         track=p['tracks'][0]
         if ((p['width'],p['height']) not in fcpxml_export.PROFILES or p.get('edlExchange')
-            or set(track)-{'id','name','type','muted','locked','syncRipple'}
+            or set(track)-{'id','name','type','muted','locked','syncRipple','editOff','insertTarget'}
             or type(p.get('markers',[])) is not list or len(p.get('markers',[]))>100
             or type(p.get('exportRange',{})) is not dict
             or any(type(track[k]) is not bool for k in ('muted','locked','syncRipple') if k in track)):

@@ -187,7 +187,7 @@ def audio_only_ready(raw,validate,*,clip_gain=False):
     ts,items,assets=(raw.get(k) for k in ('tracks','clips','assets'))
     if (type(ts) is not list or len(ts)!=1 or type(ts[0]) is not dict or
         ts[0].get('type')!='audio' or not isinstance(ts[0].get('id'),str) or
-        ts[0].keys()-{'id','name','type','muted','locked','syncRipple','audioSolo','audioGainDb'} or
+        ts[0].keys()-{'id','name','type','muted','locked','syncRipple','audioSolo','audioGainDb','editOff','insertTarget'} or
         any(ts[0].get(k) for k in ('muted','locked','syncRipple','audioSolo','audioGainDb')) or
         type(assets) is not list or not 1<=len(assets)<=AUDIO_ONLY_MAX_SOURCES or
         any(type(a) is not dict or not isinstance(a.get('id'),str) for a in assets) or
@@ -313,7 +313,7 @@ def ready(raw,validate,paired_stereo=False,*,preserve_references=False,audio_onl
     track_gain=None
     used={c.get('trackId') for c in items if isinstance(c.get('trackId'),str)}
     for t in ts:
-        if set(t)-{'id','name','type','muted','locked','syncRipple','audioSolo','audioGainDb','role'}:
+        if set(t)-{'id','name','type','muted','locked','syncRipple','audioSolo','audioGainDb','role','editOff','insertTarget'}:
             raise ExportError('unsupported')
         if t.get('role')=='caption' and t.get('id') in used:raise ExportError('unsupported')
         if t.get('muted') or t.get('audioSolo') or t.get('role') not in (None,'caption'):

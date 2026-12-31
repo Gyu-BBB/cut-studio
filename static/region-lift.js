@@ -5,7 +5,7 @@ const FPS=[24,25,30,50,60],MAX=1800,LIMIT=180;
 const ROOT=new Set(['version','id','name','width','height','fps','assets','tracks','clips','markers','exportRange','mediaBin','projectMetadata','projectNotes']);
 // Fields of the feature modules do not take part in this edit.
 const rootKeys=p=>p&&typeof p==='object'&&!Array.isArray(p)&&Object.keys(p).every(k=>ROOT.has(k)||globalThis.CutStudioFeatures?.rootFields.has(k)===true);
-const TRACK=new Set(['id','name','type','muted','locked','syncRipple','audioGainDb','audioSolo']);
+const TRACK=new Set(['id','name','type','muted','locked','syncRipple','audioGainDb','audioSolo','editOff','insertTarget']);
 const CLIP=new Set(['id','trackId','kind','assetId','start','duration','sourceIn','x','y','scale','opacity','rotation','volume','brightness','contrast','saturation','cropLeft','cropRight','cropTop','cropBottom','maskShape','maskX','maskY','maskWidth','maskHeight','maskFeather','maskInvert','fadeIn','fadeOut','audioFadeIn','audioFadeOut','endX','endY','text','fontSize','fontFamily','textAlign','lineSpacing','color']);
 const timed=c=>c.kind==='video'||c.kind==='audio';
 const err=error=>({error});
@@ -61,21 +61,87 @@ function plan(p,targetId,newId){
  if(!changes.length)return err('empty');if(clips.length>LIMIT)return err('limit');
  return {trackId:targetId,start,end,clips,changes};
 }
-const words={ko:{title:'구간 들어내기 (빈 공간 유지)',note:'현재 시작·끝 구간을 선택한 트랙에서만 제거해요. 뒤 클립과 다른 트랙은 이동하지 않아요. 일반 클립만 지원하며 링크·전환·속도·복잡한 효과는 먼저 해제해야 해요.',track:'대상 트랙',preview:'미리보기',apply:'확인 후 들어내기',cancel:'취소',empty:'선택 구간에 클립이 없어요.',range:'정확한 프레임 경계의 시작·끝 구간을 지정하세요.',special:'링크·전환·특수 효과 또는 지원하지 않는 프로젝트가 포함돼 있어요.',target:'대상 트랙을 선택하세요.',locked:'대상 트랙이 잠겨 있어요.',source:'원본 소스 범위가 올바르지 않아요.',geometry:'프레임 위치가 올바르지 않아요.',overlap:'대상 트랙에 겹친 클립이 있어요.',identity:'새 클립 ID가 올바르지 않아요.',limit:'클립 수 한도를 넘었어요.',stale:'프로젝트가 바뀌었어요. 다시 미리보기를 실행하세요.',done:'빈 공간을 유지하며 구간을 들어냈어요.',removed:'제거',remain:'유지',frames:'프레임'},en:{title:'Lift range (leave gap)',note:'Remove the current In/Out only on the selected track. Later clips and other tracks stay in place. Ordinary clips only; unlink and remove transitions, retiming or complex effects first.',track:'Target track',preview:'Preview',apply:'Confirm lift',cancel:'Cancel',empty:'No clips in the selected interval.',range:'Set exact frame-aligned In/Out boundaries.',special:'Linked, transition, special effects or unsupported project present.',target:'Choose a target track.',locked:'The target track is locked.',source:'Invalid source window.',geometry:'Invalid frame geometry.',overlap:'The target track has overlapping clips.',identity:'Invalid new clip ID.',limit:'Clip count limit exceeded.',stale:'Project changed. Preview again.',done:'Lifted the range, leaving a gap.',removed:'Remove',remain:'Keep',frames:'frames'}};
+const words={
+  ko:{title:'구간 들어내기 (빈 공간 유지)',track:'대상 트랙',all:'편집을 켠 트랙 모두',
+    note:'시작~끝 구간을 대상 트랙에서만 제거하고 빈 공간을 남겨요. 경계에 걸친 클립은 나누고, 뒤 클립과 다른 트랙은 움직이지 않아요. 잠긴 트랙과 편집을 끈 트랙은 바꾸지 않아요.',
+    preview:'미리보기',apply:'확인 후 들어내기',cancel:'취소',kept:'그대로 두는 트랙: ',done:'빈 공간을 남기고 구간을 들어냈어요.',frames:'프레임'},
+  en:{title:'Lift range (leave gap)',track:'Target track',all:'All tracks with editing on',
+    note:'Remove the In/Out range only on the target and leave a gap. Clips across a boundary are split; later clips and other tracks stay in place. Locked tracks and tracks with editing off are not changed.',
+    preview:'Preview',apply:'Confirm lift',cancel:'Cancel',kept:'Unchanged tracks: ',done:'Lifted the range, leaving a gap.',frames:'frames'}
+};
+const ALL='*';
+// The interval engine loads after this file, so it is looked up when it is used.
+const engine=()=>window.CutStudioRegionExtract;
+// The plan for several tracks and for the clips that the strict plan above does not cover.
+function replan(p,target,pool){
+  const {rangeFrames,editable,pieces,reshape}=engine(),range=rangeFrames(p);
+  if(!range)return err('range');
+  const lane=pieces.lift(range.start,range.end,MAX*p.fps),ids=target===ALL?p.tracks.filter(editable).map(t=>t.id):[target];
+  return reshape(p,{lanes:new Map(ids.map(trackId=>[trackId,lane])),newId:pool()});
+}
 function mount({getProject,getRevision,getActive,busy,label,makeId,commit,locale}){
- const box=document.getElementById('region-lift');if(!box)return;
- const node=(tag,parent=box)=>{const x=document.createElement(tag);parent.append(x);return x;};
- const title=node('h3'),note=node('p'),caption=node('label'),select=node('select',caption),trackLabel=document.createElement('span');caption.prepend(trackLabel);
- const preview=node('button'),apply=node('button'),cancel=node('button'),status=node('p'),list=node('ol');title.id='region-lift-title';
- for(const b of [preview,apply,cancel])b.type='button';status.setAttribute('role','status');status.setAttribute('aria-live','polite');
- let pending=null,message='';const word=()=>words[locale()==='en-US'?'en':'ko'];
- function show(){const w=word();title.textContent=w.title;note.textContent=w.note;trackLabel.textContent=w.track;preview.textContent=w.preview;apply.textContent=w.apply;cancel.textContent=w.cancel;status.textContent=w[message]||'';list.replaceChildren();if(pending){status.textContent=pending.plan.start+'–'+pending.plan.end+' '+w.frames;for(const change of pending.plan.changes){const li=node('li',list);li.textContent=label(pending.p.clips.find(c=>c.id===change.id))+' · '+change.before.join('–')+' → '+(change.kept.length?change.kept.map(r=>w.remain+' '+r.start+'–'+r.end).join(' / '):w.removed);}}list.hidden=!pending;apply.disabled=!pending||busy();cancel.disabled=!pending;}
- function clear(key=''){pending=null;message=key;show();}
- function refresh(){clear();select.replaceChildren();const p=getProject();for(const t of p.tracks){const opt=node('option',select);opt.value=t.id;opt.textContent=t.name;opt.disabled=t.locked===true;}select.value=getActive()||'';if(!select.value)select.selectedIndex=-1;}
- select.addEventListener('change',()=>clear());
- preview.addEventListener('click',()=>{if(busy())return;const p=getProject(),rev=getRevision(),target=select.value,newId=makeId(),result=plan(p,target,newId);if(result.error){clear(result.error);return;}pending={p,rev,target,newId,base:JSON.stringify(p),plan:result};message='';show();});
- apply.addEventListener('click',()=>{const s=pending;if(!s||busy()||getProject()!==s.p||getRevision()!==s.rev||select.value!==s.target||JSON.stringify(s.p)!==s.base){clear('stale');return;}const result=plan(s.p,s.target,s.newId);if(result.error||JSON.stringify(result)!==JSON.stringify(s.plan)){clear('stale');return;}commit(result);clear('done');});
- cancel.addEventListener('click',()=>clear());box.closest('dialog').addEventListener('close',()=>clear());window.addEventListener('cutstudio:language',show);show();return {refresh};
+  const box=document.getElementById('region-lift');if(!box)return;
+  const node=(tag,parent=box)=>{const x=document.createElement(tag);parent.append(x);return x;};
+  const title=node('h3'),note=node('p'),caption=node('label'),trackLabel=node('span',caption),select=node('select',caption);
+  const preview=node('button'),apply=node('button'),cancel=node('button'),status=node('p'),list=node('ol');
+  title.id='region-lift-title';
+  for(const b of [preview,apply,cancel])b.type='button';
+  status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+  let pending=null,message='';
+  const word=()=>words[locale()==='en-US'?'en':'ko'],text=(ko,en)=>locale()==='en-US'?en:ko;
+  function options(){
+    const p=getProject(),chosen=select.value;
+    select.replaceChildren();
+    const all=node('option',select);all.value=ALL;all.textContent=word().all;
+    for(const t of p.tracks){
+      const option=node('option',select),state=engine().trackState(t,text);
+      option.value=t.id;option.textContent=t.name+(state?' ('+state+')':'');option.disabled=!!state;
+    }
+    select.value=chosen;
+  }
+  function show(){
+    const w=word();
+    title.textContent=w.title;note.textContent=w.note;trackLabel.textContent=w.track;
+    preview.textContent=w.preview;apply.textContent=w.apply;cancel.textContent=w.cancel;
+    status.textContent=message?.error?engine().explain(getProject(),message,{label,text}):w[message]??'';
+    list.replaceChildren();
+    if(pending){
+      const {start,end}=engine().rangeFrames(pending.p),kept=engine().untouched(pending.p,pending.trackIds,text);
+      status.textContent=start+'–'+end+' ('+(end-start)+' '+w.frames+')'+(kept.length?' · '+w.kept+kept.join(', '):'');
+      for(const line of engine().describe(pending.p,pending.plan,{label,text}))node('li',list).textContent=line;
+    }
+    list.hidden=!pending;apply.disabled=!pending||busy();cancel.disabled=!pending;
+  }
+  function clear(next=''){pending=null;message=next;show();}
+  // Projects that use the edit switches start with every track that takes part.
+  function refresh(){
+    options();
+    const active=getProject().tracks.find(t=>t.id===getActive());
+    select.value=!active||!engine().editable(active)||getProject().tracks.some(t=>t.editOff)?ALL:active.id;
+    clear();
+  }
+  select.addEventListener('change',()=>clear());
+  preview.addEventListener('click',()=>{
+    if(busy())return;
+    const p=getProject(),rev=getRevision(),target=select.value,newId=makeId(),pool=engine().idPool(makeId);
+    const strict=plan(p,target,newId),general=!!strict.error,result=general?replan(p,target,pool):strict;
+    if(result.error){clear(result);return;}
+    pending={p,rev,target,newId,pool,general,trackIds:general?result.trackIds:[target],base:JSON.stringify(p),plan:result};message='';show();
+  });
+  apply.addEventListener('click',()=>{
+    const s=pending;
+    if(!s||busy()||getProject()!==s.p||getRevision()!==s.rev||select.value!==s.target||JSON.stringify(s.p)!==s.base){clear(err('stale'));return;}
+    const result=s.general?replan(s.p,s.target,s.pool):plan(s.p,s.target,s.newId);
+    if(result.error||JSON.stringify(result)!==JSON.stringify(s.plan)){clear(err('stale'));return;}
+    if(!s.general)commit(result);
+    else if(!engine().commitPlan(window.CutStudioFeatures.host,result,['구간 들어내기','Lift range'])){clear({error:'group',id:result.edits[0].id});return;}
+    clear('done');
+  });
+  cancel.addEventListener('click',()=>clear());
+  box.closest('dialog').addEventListener('close',()=>clear());
+  window.addEventListener('cutstudio:language',()=>{options();show();});
+  show();
+  return {refresh};
 }
 const api={plan,mount};if(typeof module==='object')module.exports=api;if(typeof window==='object')window.CutStudioRegionLift=api;
 })();

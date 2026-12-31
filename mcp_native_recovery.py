@@ -19,7 +19,7 @@ _CLIP={'id','trackId','kind','start','sourceIn','duration','assetId','x','y','sc
        'opacity','rotation','volume','brightness','cropLeft','cropRight','cropTop','cropBottom',
        'maskShape','maskFeather','maskInvert','maskX','maskY','maskWidth','maskHeight',
        'contrast','saturation','fadeIn','fadeOut','audioFadeIn','audioFadeOut','endX','endY'}
-_TRACK={'id','name','type','muted','locked','syncRipple','audioGainDb','audioSolo'}
+_TRACK={'id','name','type','muted','locked','syncRipple','audioGainDb','audioSolo','editOff','insertTarget'}
 
 
 def _validate(project_id,slot,expected_revision,draft_revision):
